@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:not(:where([data-theme='light'], [data-theme='light'] *)) {
+      @slot;
+    }
+  }
+
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+}
+
+:root {
+  color-scheme: light dark;
+
+  --accent: light-dark(#ededed, #2c2c2c);
+  --accent-foreground: var(--foreground);
+  --active-line: light-dark(#0000000a, #ffffff0a);
+  --background: light-dark(#ffffff, #141414);
+  --border: light-dark(#e6e6e6, #2e2e2e);
+  --card: var(--popover);
+  --card-foreground: var(--foreground);
+  --destructive: light-dark(#b42318, #ff9a8b);
+  --foreground: light-dark(#0d0d0d, #ededed);
+  --input: light-dark(#8a8a8a, #757575);
+  --muted: light-dark(#f3f3f3, #232323);
+  --muted-foreground: light-dark(#5d5d5d, #a8a8a8);
+  --popover: light-dark(#ffffff, #212121);
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(#0d0d0d, #ededed);
+  --primary-foreground: light-dark(#ffffff, #0d0d0d);
+  --ring: light-dark(#0d0d0d, #ededed);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --selection: light-dark(#1f5fc433, #86b4ff40);
+  --syntax-comment: light-dark(#6b6b6b, #949494);
+  --syntax-function: light-dark(#1f5fc4, #86b4ff);
+  --syntax-keyword: light-dark(#b02a78, #f394c6);
+  --syntax-literal: light-dark(#b04a0c, #f7a066);
+  --syntax-meta: light-dark(#6a41c2, #bca4f7);
+  --syntax-string: light-dark(#1c7347, #74cc9c);
+  --syntax-type: light-dark(#0b6c80, #66c7da);
+
+  &[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  &[data-theme='light'] {
+    color-scheme: light;
+  }
+}
+
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-background: var(--background);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-destructive: var(--destructive);
+  --color-foreground: var(--foreground);
+  --color-input: var(--input);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --font-mono: 'Geist Mono Variable', ui-monospace, Menlo, monospace;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
