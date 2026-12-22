@@ -19,6 +19,7 @@ import {
 
 const SHARE_LABELS: Record<ShareState, string> = {
   copied: 'Link copied',
+  expired: 'Run again to share',
   failed: 'Couldn’t share',
   idle: 'Share',
   shared: 'Link in address bar',

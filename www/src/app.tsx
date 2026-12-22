@@ -16,7 +16,7 @@ export function App({
   navigation: Navigation;
   runner: Runner;
 }) {
-  const { id, snippet, status, version } = useSyncExternalStore(
+  const { id, original, status, version } = useSyncExternalStore(
     navigation.subscribe,
     navigation.getSnapshot
   );
@@ -39,8 +39,8 @@ export function App({
       id={id}
       key={version}
       onShare={navigation.share}
+      original={original}
       runner={runner}
-      snippet={snippet}
     />
   );
 }

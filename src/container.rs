@@ -110,7 +110,10 @@ impl Container {
           let data = data.context(error::ContainerRead)?;
 
           if !data.is_empty() {
-            self.events.push_back(Event::Stdout(data));
+            self.events.push_back(Event::Output(Output {
+              data,
+              stream: Stream::Stdout,
+            }));
           }
         }
       }

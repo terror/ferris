@@ -13,6 +13,8 @@ pub(crate) enum ServerError {
   DatabaseTable { source: redb::TableError },
   #[snafu(context(false), display("failed to begin database transaction"))]
   DatabaseTransaction { source: redb::TransactionError },
+  #[snafu(display("execution `{id}` not found"))]
+  ExecutionNotFound { id: String },
   #[snafu(display("frontend not built"))]
   FrontendMissing,
   #[snafu(display("snippet `{id}` not found"))]
@@ -22,9 +24,9 @@ pub(crate) enum ServerError {
 impl ServerError {
   fn status_code(&self) -> StatusCode {
     match self {
-      Self::AssetNotFound { .. } | Self::SnippetNotFound { .. } => {
-        StatusCode::NOT_FOUND
-      }
+      Self::AssetNotFound { .. }
+      | Self::ExecutionNotFound { .. }
+      | Self::SnippetNotFound { .. } => StatusCode::NOT_FOUND,
       Self::DatabaseCommit { .. }
       | Self::DatabaseStorage { .. }
       | Self::DatabaseTable { .. }

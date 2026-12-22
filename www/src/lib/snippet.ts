@@ -1,16 +1,25 @@
 import type { Execution } from '@/lib/runner';
 
-export interface Snippet {
+interface Snippet {
   code: string;
   execution: Execution | null;
 }
 
-export async function createSnippet(snippet: Snippet): Promise<string> {
+export class ExpiredError extends Error {}
+
+export async function createSnippet(
+  code: string,
+  execution: string | null
+): Promise<string> {
   const response = await fetch('/api/snippets', {
-    body: JSON.stringify(snippet),
+    body: JSON.stringify({ code, execution }),
     headers: { 'content-type': 'application/json' },
     method: 'POST',
   });
+
+  if (response.status === 404) {
+    throw new ExpiredError('execution is no longer available');
+  }
 
   if (!response.ok) {
     throw new Error(`failed to create snippet: ${response.status}`);

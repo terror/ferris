@@ -1,21 +1,22 @@
+import { ExpiredError } from '@/lib/snippet';
 import { useEffect, useState } from 'react';
 
-export type ShareState = 'copied' | 'failed' | 'idle' | 'shared';
+export type ShareState = 'copied' | 'expired' | 'failed' | 'idle' | 'shared';
 
 async function copy(link: Promise<string>): Promise<boolean> {
+  const blob = link.then((link) => new Blob([link], { type: 'text/plain' }));
+
   try {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/plain': link.then(
-          (link) => new Blob([link], { type: 'text/plain' })
-        ),
-      }),
-    ]);
+    await Promise.all([blob, write(blob)]);
 
     return true;
   } catch {
     return false;
   }
+}
+
+async function write(blob: Promise<Blob>): Promise<void> {
+  await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
 }
 
 export function useShare() {
@@ -44,7 +45,7 @@ export function useShare() {
       setState((await copied) ? 'copied' : 'shared');
     } catch (error) {
       console.warn(error);
-      setState('failed');
+      setState(error instanceof ExpiredError ? 'expired' : 'failed');
     }
   };
 

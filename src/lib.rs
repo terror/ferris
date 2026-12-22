@@ -1,11 +1,14 @@
 use {
   self::{
     arguments::Arguments, client_message::ClientMessage,
-    connection::Connection, container::Container, docker::Docker, error::Error,
-    error_ext::ErrorExt, event::Event, execution::Execution, outcome::Outcome,
-    output::Output, sandbox::Sandbox, server_error::ServerError,
-    snippet::Snippet, snippets::Snippets, stderr_parser::StderrParser,
-    stream::Stream, subcommand::Subcommand, task::Task,
+    completion::Completion, connection::Connection, container::Container,
+    docker::Docker, error::Error, error_ext::ErrorExt, event::Event,
+    execution::Execution, executions::Executions, outcome::Outcome,
+    output::Output, recorder::Recorder, sandbox::Sandbox,
+    server_error::ServerError, snippet::Snippet,
+    snippet_request::SnippetRequest, snippets::Snippets,
+    stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
+    task::Task,
   },
   axum::{
     Extension,
@@ -18,6 +21,7 @@ use {
   rand::distr::{Alphanumeric, SampleString},
   redb::{Database, ReadableDatabase, ReadableTable, TableDefinition},
   serde::{Deserialize, Serialize},
+  serde_with::{base64::Base64, serde_as},
   snafu::{ErrorCompat, OptionExt, ResultExt, Snafu},
   std::{
     backtrace::{Backtrace, BacktraceStatus},
@@ -28,7 +32,7 @@ use {
     num::NonZeroUsize,
     process::{self, ExitCode, Stdio},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
   },
   strum::IntoStaticStr,
   tokio::{
@@ -47,6 +51,7 @@ use {
 
 mod arguments;
 mod client_message;
+mod completion;
 mod connection;
 mod container;
 mod docker;
@@ -54,11 +59,14 @@ mod error;
 mod error_ext;
 mod event;
 mod execution;
+mod executions;
 mod outcome;
 mod output;
+mod recorder;
 mod sandbox;
 mod server_error;
 mod snippet;
+mod snippet_request;
 mod snippets;
 mod stderr_parser;
 mod stream;

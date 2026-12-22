@@ -1,40 +1,62 @@
 use super::*;
 
 pub(crate) struct Connection {
+  executions: Arc<Executions>,
   sandbox: Arc<Sandbox>,
   socket: WebSocket,
 }
 
 impl Connection {
-  const OUTPUT_LIMIT: usize = 1024 * 1024;
-
   const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
   async fn execute(
     &mut self,
     code: String,
     task: Task,
-  ) -> Result<Option<Outcome>> {
+  ) -> Result<Option<Completion>> {
     let sandbox = self.sandbox.clone();
 
     let Some(_permit) = sandbox.permit() else {
-      return Ok(Some(Outcome::Busy));
+      return Ok(Some(Completion {
+        execution: None,
+        outcome: Outcome::Busy,
+      }));
     };
 
     let mut container = sandbox.container().await?;
 
-    let result =
-      timeout(sandbox.time_limit(), self.relay(code, &mut container, task))
-        .await
-        .unwrap_or(Ok(Some(Outcome::Timeout)));
+    let mut recorder = Recorder::new(task);
+
+    let result = timeout(
+      sandbox.time_limit(),
+      self.relay(&code, &mut container, &mut recorder, task),
+    )
+    .await
+    .unwrap_or(Ok(Some(Outcome::Timeout)));
 
     container.kill().await;
 
-    result
+    Ok(result?.map(|outcome| Completion {
+      execution: (task != Task::Format).then(|| {
+        self.executions.insert(Snippet {
+          code,
+          execution: Some(recorder.finish(outcome)),
+        })
+      }),
+      outcome,
+    }))
   }
 
-  pub(crate) fn new(sandbox: Arc<Sandbox>, socket: WebSocket) -> Self {
-    Self { sandbox, socket }
+  pub(crate) fn new(
+    executions: Arc<Executions>,
+    sandbox: Arc<Sandbox>,
+    socket: WebSocket,
+  ) -> Self {
+    Self {
+      executions,
+      sandbox,
+      socket,
+    }
   }
 
   async fn receive(&mut self) -> Option<ClientMessage> {
@@ -49,14 +71,13 @@ impl Connection {
 
   async fn relay(
     &mut self,
-    code: String,
+    code: &str,
     container: &mut Container,
+    recorder: &mut Recorder,
     task: Task,
   ) -> Result<Option<Outcome>> {
     container
       .write(format!("{}\n{}\n{code}", <&str>::from(task), code.len()).into());
-
-    let mut output = 0;
 
     loop {
       select! {
@@ -67,21 +88,37 @@ impl Connection {
             return Ok(Some(Outcome::Exit { code }));
           };
 
-          output += event.len();
+          let message = match event {
+            Event::Compiled => {
+              recorder.compiled();
+              Message::Text(r#"{"kind":"compiled"}"#.into())
+            }
+            Event::Output(output) => {
+              let message = output.message();
 
-          if output > Self::OUTPUT_LIMIT {
-            return Ok(Some(Outcome::OutputLimit));
-          }
+              if !recorder.record(output) {
+                return Ok(Some(Outcome::OutputLimit));
+              }
 
-          if self.socket.send(event.message()).await.is_err() {
+              message
+            }
+          };
+
+          if self.socket.send(message).await.is_err() {
             return Ok(None);
           }
         }
         message = self.receive() => match message {
           Some(ClientMessage::Eof) => container.close_stdin(),
           Some(ClientMessage::Stdin { data }) => {
-            if !container.write(data.into()) {
+            let data = data.into_bytes();
+
+            if !container.write(data.clone()) {
               return Ok(None);
+            }
+
+            if !recorder.record(Output { data, stream: Stream::Stdin }) {
+              return Ok(Some(Outcome::OutputLimit));
             }
           }
           Some(ClientMessage::Run { .. }) | None => return Ok(None),
@@ -95,13 +132,17 @@ impl Connection {
       return;
     };
 
-    let outcome = self.execute(code, task).await.unwrap_or_else(|error| {
+    let completion = self.execute(code, task).await.unwrap_or_else(|error| {
       tracing::error!("{}", error.chain());
-      Some(Outcome::Error)
+
+      Some(Completion {
+        execution: None,
+        outcome: Outcome::Error,
+      })
     });
 
-    if let Some(outcome) = outcome {
-      let message = serde_json::to_string(&outcome).unwrap();
+    if let Some(completion) = completion {
+      let message = serde_json::to_string(&completion).unwrap();
 
       timeout(
         Self::SEND_TIMEOUT,

@@ -1,10 +1,10 @@
 use super::*;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct Execution {
-  compiled: bool,
-  duration: f64,
-  outcome: Outcome,
-  output: Vec<Output>,
-  task: Task,
+  pub(crate) compiled: bool,
+  pub(crate) duration: u64,
+  pub(crate) outcome: Outcome,
+  pub(crate) output: Vec<Output>,
+  pub(crate) task: Task,
 }

@@ -4,26 +4,28 @@ import { Output } from '@/components/output';
 import { useShare } from '@/hooks/use-share';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
 import type { Runner, Task } from '@/lib/runner';
-import { createSnippet, type Snippet, snippetPath } from '@/lib/snippet';
+import { createSnippet, snippetPath } from '@/lib/snippet';
 import { useRef, useState, useSyncExternalStore } from 'react';
 
 export function Playground({
   id,
   onShare,
+  original,
   runner,
-  snippet,
 }: {
   id: string | undefined;
-  onShare: (id: string, snippet: Snippet) => void;
+  onShare: (id: string, original: string) => void;
+  original: string | undefined;
   runner: Runner;
-  snippet: Snippet | undefined;
 }) {
   const { diagnostics, running, source } = useSyncExternalStore(
     runner.subscribe,
     runner.getSnapshot
   );
 
-  const [code, setCode] = useState(() => loadDraft(id, snippet?.code));
+  const [code, setCode] = useState(() => loadDraft(id, original));
+
+  const [shared, setShared] = useState<string | null>(null);
 
   const { share, state } = useShare();
 
@@ -44,32 +46,32 @@ export function Playground({
 
     if (
       id !== undefined &&
-      snippet?.code === code &&
-      snippet.execution === execution
+      original === code &&
+      (execution === null || execution === shared)
     ) {
       return location.href;
     }
 
-    const created = { code, execution };
-
-    const createdId = await createSnippet(created);
+    const created = await createSnippet(code, execution);
 
     if (id !== undefined) {
       clearDraft(id);
     }
 
-    onShare(createdId, created);
+    setShared(execution);
 
-    return new URL(snippetPath(createdId), location.origin).href;
+    onShare(created, code);
+
+    return new URL(snippetPath(created), location.origin).href;
   };
 
   return (
     <div className='flex h-dvh flex-col'>
       <Header
         onReset={
-          snippet && snippet.code !== code
+          original !== undefined && original !== code
             ? () => {
-                editor.current?.replace(code, snippet.code);
+                editor.current?.replace(code, original);
               }
             : undefined
         }
@@ -88,7 +90,7 @@ export function Playground({
           onChange={(code) => {
             setCode(code);
 
-            if (id !== undefined && code === snippet?.code) {
+            if (id !== undefined && code === original) {
               clearDraft(id);
             } else {
               saveDraft(id, code);

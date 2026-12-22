@@ -1,7 +1,6 @@
 import { App } from '@/app';
 import { Navigation } from '@/lib/navigation';
 import { Runner } from '@/lib/runner';
-import type { Snippet } from '@/lib/snippet';
 import { EditorView } from '@codemirror/view';
 import {
   act,
@@ -161,25 +160,31 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
     websocket: {
       message(socket) {
         socket.send(new TextEncoder().encode('\u0000bar\n'));
-        socket.send(JSON.stringify({ code: 0, kind: 'exit' }));
+        socket.send(
+          JSON.stringify({ code: 0, execution: 'bob', kind: 'exit' })
+        );
       },
     },
   });
 
-  let shared: Snippet | undefined;
+  const responses = [
+    new Response(null, { status: 404 }),
+    new Response('baz'),
+    Response.json({
+      code: 'foo',
+      execution: {
+        compiled: true,
+        duration: 1500,
+        outcome: { code: 0, kind: 'exit' },
+        output: [{ data: btoa('bar\n'), stream: 'stdout' }],
+        task: 'run',
+      },
+    }),
+  ];
 
   using request = spyOn(globalThis, 'fetch').mockImplementation(
     Object.assign(
-      async (_input: unknown, init?: RequestInit) => {
-        if (init?.method === 'POST') {
-          shared = JSON.parse(init.body as string) as Snippet;
-          return Promise.resolve(new Response('baz'));
-        }
-
-        return Promise.resolve(
-          shared ? Response.json(shared) : new Response(null, { status: 404 })
-        );
-      },
+      async () => Promise.resolve(responses.shift() ?? Response.error()),
       { preconnect: () => {} }
     )
   );
@@ -194,19 +199,18 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
 
   fireEvent.click(await screen.findByRole('button', { name: 'Share' }));
 
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Run again to share' })
+  );
+
   await waitFor(() => {
     expect(location.pathname).toBe('/s/baz');
   });
 
-  expect(shared).toEqual({
-    code: 'foo',
-    execution: {
-      compiled: false,
-      duration: expect.any(Number),
-      outcome: { code: 0, kind: 'exit' },
-      output: [{ data: 'bar\n', stream: 'stdout' }],
-      task: 'run',
-    },
+  expect(request).toHaveBeenLastCalledWith('/api/snippets', {
+    body: JSON.stringify({ code: 'foo', execution: 'bob' }),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
   });
 
   replace('bob');
@@ -223,9 +227,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
   await screen.findByText('bar');
 
   expect(screen.getByLabelText('Code').textContent).toBe('foo');
-  expect(screen.getByRole('status').textContent).toMatch(
-    /^Finished · \d+\.\d\d s$/
-  );
+  expect(screen.getByRole('status').textContent).toBe('Finished · 1.50 s');
 
   expect(request).toHaveBeenLastCalledWith('/api/snippets/baz');
 });

@@ -10,8 +10,12 @@ impl StderrParser {
   const COMPILED: &[u8] = b"compiled\n";
 
   pub(crate) fn finish(&mut self) -> Option<Event> {
-    (!self.buffer.is_empty())
-      .then(|| Event::Stderr(mem::take(&mut self.buffer)))
+    (!self.buffer.is_empty()).then(|| {
+      Event::Output(Output {
+        data: mem::take(&mut self.buffer),
+        stream: Stream::Stderr,
+      })
+    })
   }
 
   pub(crate) fn parse(&mut self, data: &[u8]) -> Vec<Event> {
@@ -24,14 +28,18 @@ impl StderrParser {
     {
       let line = self.buffer.drain(..=end).collect::<Vec<u8>>();
 
-      events.push(if line == Self::COMPILED {
+      if line == Self::COMPILED {
         self.compiled = true;
-        Event::Compiled
-      } else if line.starts_with(b"{") {
-        Event::Diagnostic(line)
+        events.push(Event::Compiled);
       } else {
-        Event::Stderr(line)
-      });
+        let stream = if line.starts_with(b"{") {
+          Stream::Diagnostic
+        } else {
+          Stream::Stderr
+        };
+
+        events.push(Event::Output(Output { data: line, stream }));
+      }
     }
 
     if self.compiled {
@@ -46,6 +54,13 @@ impl StderrParser {
 mod tests {
   use super::*;
 
+  fn output(data: &str, stream: Stream) -> Event {
+    Event::Output(Output {
+      data: data.into(),
+      stream,
+    })
+  }
+
   #[test]
   fn parse() {
     let mut parser = StderrParser::default();
@@ -55,16 +70,16 @@ mod tests {
     assert_eq!(
       parser.parse(b":1}\nbar\ncompiled\n{baz"),
       [
-        Event::Diagnostic(b"{\"foo\":1}\n".into()),
-        Event::Stderr(b"bar\n".into()),
+        output("{\"foo\":1}\n", Stream::Diagnostic),
+        output("bar\n", Stream::Stderr),
         Event::Compiled,
-        Event::Stderr(b"{baz".into()),
+        output("{baz", Stream::Stderr),
       ],
     );
 
     assert_eq!(
       parser.parse(b"compiled\n"),
-      [Event::Stderr(b"compiled\n".into())],
+      [output("compiled\n", Stream::Stderr)],
     );
 
     assert_eq!(parser.finish(), None);
@@ -75,7 +90,7 @@ mod tests {
     let mut parser = StderrParser::default();
 
     assert_eq!(parser.parse(b"foo"), []);
-    assert_eq!(parser.finish(), Some(Event::Stderr(b"foo".into())));
+    assert_eq!(parser.finish(), Some(output("foo", Stream::Stderr)));
     assert_eq!(parser.finish(), None);
   }
 }

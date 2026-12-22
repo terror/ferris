@@ -2,8 +2,6 @@ import { AnsiParser, type Segment } from '@/lib/ansi';
 import type { CompilerDiagnostic } from '@/lib/diagnostics';
 import { Store } from '@/lib/store';
 
-const SHAREABLE = new Set(['exit', 'output-limit', 'timeout']);
-
 const STREAMS = ['stdout', 'stderr', 'diagnostic'] as const;
 
 export type Outcome =
@@ -20,9 +18,11 @@ export type Outcome =
 
 export type Task = 'clippy' | 'format' | 'run' | 'test';
 
+type Stream = (typeof STREAMS)[number] | 'stdin';
+
 interface Output {
   data: string;
-  stream: 'diagnostic' | 'stderr' | 'stdin' | 'stdout';
+  stream: Stream;
 }
 
 export interface Execution {
@@ -55,12 +55,25 @@ const IDLE: Snapshot = {
   task: 'run',
 };
 
+function createDecoders() {
+  return {
+    diagnostic: new TextDecoder(),
+    stderr: new TextDecoder(),
+    stdin: new TextDecoder(),
+    stdout: new TextDecoder(),
+  };
+}
+
+function createParsers() {
+  return { stderr: new AnsiParser(), stdout: new AnsiParser() };
+}
+
 export class Runner extends Store<Snapshot> {
-  private execution: Execution | null = null;
+  private decoders = createDecoders();
 
-  private output: Output[] = [];
+  private execution: string | null = null;
 
-  private parsers = { stderr: new AnsiParser(), stdout: new AnsiParser() };
+  private parsers = createParsers();
 
   private socket: WebSocket | undefined;
 
@@ -87,7 +100,9 @@ export class Runner extends Store<Snapshot> {
   }
 
   private clear(): void {
-    this.parsers = { stderr: new AnsiParser(), stdout: new AnsiParser() };
+    this.decoders = createDecoders();
+
+    this.parsers = createParsers();
 
     this.update({ segments: [] });
   }
@@ -96,33 +111,29 @@ export class Runner extends Store<Snapshot> {
     this.send({ kind: 'eof' });
   };
 
-  readonly executionOf = (code: string): Execution | null =>
+  readonly executionOf = (code: string): string | null =>
     this.snapshot.source === code ? this.execution : null;
 
   private finish(outcome: Outcome): void {
     const { socket } = this;
 
-    const duration = performance.now() - this.started;
-
-    const { compiled, task } = this.snapshot;
-
     this.socket = undefined;
 
     socket?.close();
 
-    if (task !== 'format' && SHAREABLE.has(outcome.kind)) {
-      const { output } = this;
-
-      this.execution = { compiled, duration, outcome, output, task };
-    }
-
-    this.update({ duration, outcome, running: false });
+    this.update({
+      duration: performance.now() - this.started,
+      outcome,
+      running: false,
+    });
   }
 
   readonly format = (
     code: string,
     onFormatted: (formatted: string) => void
   ): void => {
+    const decoder = new TextDecoder();
+
     let failed = false;
 
     let formatted = '';
@@ -133,9 +144,9 @@ export class Runner extends Store<Snapshot> {
           onFormatted(formatted);
         }
       },
-      onOutput: (output) => {
-        if (output.stream === 'stdout') {
-          formatted += output.data;
+      onOutput: (stream, bytes) => {
+        if (stream === 'stdout') {
+          formatted += decoder.decode(bytes, { stream: true });
           return;
         }
 
@@ -144,28 +155,16 @@ export class Runner extends Store<Snapshot> {
           this.clear();
         }
 
-        this.show(output);
+        this.show(stream, bytes);
       },
     });
   };
 
   readonly input = (data: string): void => {
     if (this.send({ data, kind: 'stdin' })) {
-      this.record({ data, stream: 'stdin' });
+      this.show('stdin', new TextEncoder().encode(data));
     }
   };
-
-  private record(output: Output): void {
-    const last = this.output.at(-1);
-
-    if (last?.stream === output.stream && output.stream !== 'diagnostic') {
-      last.data += output.data;
-    } else {
-      this.output.push({ ...output });
-    }
-
-    this.show(output);
-  }
 
   readonly restore = (code: string, execution: Execution | null): void => {
     const { socket } = this;
@@ -174,17 +173,20 @@ export class Runner extends Store<Snapshot> {
 
     socket?.close();
 
+    this.execution = null;
+
     this.clear();
 
     this.update({ ...IDLE, source: code });
 
-    this.execution = execution;
-
     if (execution) {
       const { compiled, duration, outcome, output, task } = execution;
 
-      for (const entry of output) {
-        this.show(entry);
+      for (const { data, stream } of output) {
+        this.show(
+          stream,
+          Uint8Array.from(atob(data), (byte) => byte.codePointAt(0) ?? 0)
+        );
       }
 
       this.update({ compiled, duration, outcome, task });
@@ -194,15 +196,13 @@ export class Runner extends Store<Snapshot> {
   readonly run = (task: Exclude<Task, 'format'>, code: string): void => {
     this.execution = null;
 
-    this.output = [];
-
     this.clear();
 
     this.update({ diagnostics: [], source: code });
 
     this.start(task, code, {
-      onOutput: (output) => {
-        this.record(output);
+      onOutput: (stream, bytes) => {
+        this.show(stream, bytes);
       },
     });
   };
@@ -217,10 +217,12 @@ export class Runner extends Store<Snapshot> {
     return true;
   }
 
-  private show({ data, stream }: Output): void {
+  private show(stream: Stream, bytes: Uint8Array): void {
+    const text = this.decoders[stream].decode(bytes, { stream: true });
+
     switch (stream) {
       case 'diagnostic': {
-        const diagnostic = JSON.parse(data) as CompilerDiagnostic;
+        const diagnostic = JSON.parse(text) as CompilerDiagnostic;
 
         this.update({
           diagnostics: [...this.snapshot.diagnostics, diagnostic],
@@ -232,10 +234,10 @@ export class Runner extends Store<Snapshot> {
       }
       case 'stderr':
       case 'stdout':
-        this.append(this.parsers[stream].parse(data));
+        this.append(this.parsers[stream].parse(text));
         break;
       case 'stdin':
-        this.append([{ style: { dim: true }, text: data }]);
+        this.append([{ style: { dim: true }, text }]);
         break;
     }
   }
@@ -248,14 +250,12 @@ export class Runner extends Store<Snapshot> {
       onOutput,
     }: {
       onExit?: (code: number) => void;
-      onOutput: (output: Output) => void;
+      onOutput: (stream: Stream, bytes: Uint8Array) => void;
     }
   ): void {
     this.socket?.close();
 
     const socket = new WebSocket(this.url);
-
-    const decoders = STREAMS.map(() => new TextDecoder());
 
     socket.binaryType = 'arraybuffer';
 
@@ -275,27 +275,30 @@ export class Runner extends Store<Snapshot> {
         if (typeof data !== 'string') {
           const bytes = new Uint8Array(data);
 
-          const [index] = bytes;
-
-          onOutput({
-            data: decoders[index].decode(bytes.subarray(1), { stream: true }),
-            stream: STREAMS[index],
-          });
+          onOutput(STREAMS[bytes[0]], bytes.subarray(1));
 
           return;
         }
 
-        const message = JSON.parse(data) as Outcome | { kind: 'compiled' };
+        const message = JSON.parse(data) as
+          | (Outcome & { execution: string | null })
+          | { kind: 'compiled' };
 
         if (message.kind === 'compiled') {
           this.update({ compiled: true });
           return;
         }
 
-        this.finish(message);
+        const { execution, ...outcome } = message;
 
-        if (message.kind === 'exit') {
-          onExit?.(message.code);
+        if (task !== 'format') {
+          this.execution = execution;
+        }
+
+        this.finish(outcome);
+
+        if (outcome.kind === 'exit') {
+          onExit?.(outcome.code);
         }
       }
     );

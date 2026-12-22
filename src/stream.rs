@@ -1,10 +1,10 @@
 use super::*;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Stream {
-  Diagnostic,
-  Stderr,
-  Stdin,
-  Stdout,
+  Diagnostic = 2,
+  Stderr = 1,
+  Stdin = 3,
+  Stdout = 0,
 }

@@ -1,41 +1,18 @@
 use super::*;
 
 #[test]
-fn snippets_are_stored() {
+fn code() {
   let server = Server::new();
 
-  let snippet = json!({
-    "code": "foo",
-    "execution": {
-      "compiled": true,
-      "duration": 1.5,
-      "outcome": { "code": 0, "kind": "exit" },
-      "output": [{ "data": "bar", "stream": "stdout" }],
-      "task": "run",
-    },
-  });
-
-  let url = format!("http://{}/api/snippets", server.address());
-
-  let id = ureq::post(&url)
-    .send_json(&snippet)
-    .unwrap()
-    .body_mut()
-    .read_to_string()
-    .unwrap();
+  let id = create(&server, json!({ "code": "foo" })).unwrap();
 
   assert_eq!(
-    ureq::get(format!("{url}/{id}"))
-      .call()
-      .unwrap()
-      .body_mut()
-      .read_json::<Value>()
-      .unwrap(),
-    snippet,
+    get(&server, &id).unwrap(),
+    json!({ "code": "foo", "execution": null }),
   );
 
   assert!(matches!(
-    ureq::get(format!("{url}/foo")).call(),
+    get(&server, "foo"),
     Err(ureq::Error::StatusCode(404)),
   ));
 
@@ -46,4 +23,58 @@ fn snippets_are_stored() {
       .headers()["x-robots-tag"],
     "noindex",
   );
+}
+
+fn create(server: &Server, snippet: Value) -> Result<String, ureq::Error> {
+  ureq::post(format!("http://{}/api/snippets", server.address()))
+    .send_json(snippet)?
+    .body_mut()
+    .read_to_string()
+}
+
+#[ignore = "requires sandbox image"]
+#[test]
+fn execution() {
+  let server = Server::with_sandbox(&[]);
+
+  let code = r#"fn main() { println!("foo"); }"#;
+
+  let execution = Execution::new(&server, "run", code, "bar").id;
+
+  assert!(matches!(
+    create(&server, json!({ "code": "baz", "execution": execution })),
+    Err(ureq::Error::StatusCode(404)),
+  ));
+
+  let id =
+    create(&server, json!({ "code": code, "execution": execution })).unwrap();
+
+  let mut snippet = get(&server, &id).unwrap();
+
+  let execution = snippet["execution"].as_object_mut().unwrap();
+
+  assert!(execution.remove("duration").unwrap().is_u64());
+
+  assert_eq!(
+    snippet,
+    json!({
+      "code": code,
+      "execution": {
+        "compiled": true,
+        "outcome": { "code": 0, "kind": "exit" },
+        "output": [
+          { "data": "YmFy", "stream": "stdin" },
+          { "data": "Zm9vCg==", "stream": "stdout" },
+        ],
+        "task": "run",
+      },
+    }),
+  );
+}
+
+fn get(server: &Server, id: &str) -> Result<Value, ureq::Error> {
+  ureq::get(format!("http://{}/api/snippets/{id}", server.address()))
+    .call()?
+    .body_mut()
+    .read_json()
 }

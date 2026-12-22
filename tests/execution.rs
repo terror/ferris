@@ -3,6 +3,7 @@ use super::*;
 pub(crate) struct Execution {
   pub(crate) compiled: bool,
   pub(crate) diagnostics: Vec<Value>,
+  pub(crate) id: Value,
   pub(crate) outcome: Value,
   pub(crate) stderr: Vec<u8>,
   pub(crate) stdout: Vec<u8>,
@@ -38,6 +39,7 @@ impl Execution {
     let mut execution = Self {
       compiled: false,
       diagnostics: Vec::new(),
+      id: Value::Null,
       outcome: Value::Null,
       stderr: Vec::new(),
       stdout: Vec::new(),
@@ -54,11 +56,16 @@ impl Execution {
           stream => panic!("unexpected stream {stream}"),
         },
         Message::Text(text) => {
-          let message = serde_json::from_str::<Value>(&text).unwrap();
+          let mut message = serde_json::from_str::<Value>(&text).unwrap();
 
           if message == json!({ "kind": "compiled" }) {
             execution.compiled = true;
           } else {
+            execution.id = message
+              .as_object_mut()
+              .unwrap()
+              .remove("execution")
+              .unwrap();
             execution.outcome = message;
             return execution;
           }

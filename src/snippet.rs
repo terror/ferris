@@ -1,7 +1,20 @@
 use super::*;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct Snippet {
-  code: String,
-  execution: Option<Execution>,
+  pub(crate) code: String,
+  pub(crate) execution: Option<Execution>,
+}
+
+impl Snippet {
+  pub(crate) fn size(&self) -> usize {
+    self.code.len()
+      + self.execution.as_ref().map_or(0, |execution| {
+        execution
+          .output
+          .iter()
+          .map(|output| output.data.len())
+          .sum::<usize>()
+      })
+  }
 }

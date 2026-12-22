@@ -17,6 +17,7 @@ use {
 
 mod static_asset;
 
+type ExecutionsExtension = Extension<Arc<Executions>>;
 type SandboxExtension = Extension<Arc<Sandbox>>;
 type SnippetsExtension = Extension<Arc<Snippets>>;
 
@@ -85,22 +86,35 @@ impl Serve {
 
   const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
-  const SNIPPET_LIMIT: usize = 4 * 1024 * 1024;
+  const SNIPPET_LIMIT: usize = 512 * 1024;
 
   async fn create_snippet(
+    executions: ExecutionsExtension,
     snippets: SnippetsExtension,
-    Json(snippet): Json<Snippet>,
+    Json(SnippetRequest { code, execution }): Json<SnippetRequest>,
   ) -> ServerResult<String> {
+    let snippet = match execution {
+      None => Arc::new(Snippet {
+        code,
+        execution: None,
+      }),
+      Some(id) => executions
+        .get(&id)
+        .filter(|snippet| snippet.code == code)
+        .context(server_error::ExecutionNotFound { id })?,
+    };
+
     block_in_place(|| snippets.insert(&snippet))
   }
 
   async fn execute(
+    Extension(executions): ExecutionsExtension,
     Extension(sandbox): SandboxExtension,
     upgrade: WebSocketUpgrade,
   ) -> Response {
     upgrade
       .max_message_size(Self::MESSAGE_LIMIT)
-      .on_upgrade(|socket| Connection::new(sandbox, socket).run())
+      .on_upgrade(|socket| Connection::new(executions, sandbox, socket).run())
   }
 
   async fn fallback(uri: Uri) -> ServerResult<StaticAsset> {
@@ -140,6 +154,7 @@ impl Serve {
       .route("/s/{id}", get(Self::shared))
       .fallback(Self::fallback)
       .layer(middleware::from_fn(Self::log_layer))
+      .layer(Extension(Arc::new(Executions::default())))
       .layer(Extension(sandbox))
       .layer(Extension(snippets))
       .layer(CompressionLayer::new())
