@@ -3,12 +3,17 @@ use super::*;
 pub(crate) struct Connection {
   client: Arc<Client>,
   executions: Arc<Executions>,
+  pending: VecDeque<ClientMessage>,
   sandbox: Arc<Sandbox>,
   socket: WebSocket,
 }
 
 impl Connection {
   const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+  const NOTICE_DELAY: Duration = Duration::from_millis(100);
+
+  const PENDING_LIMIT: usize = 16;
 
   const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -26,32 +31,43 @@ impl Connection {
 
     let client = self.client.clone();
 
-    let Some(_permit) = client.permit().filter(|_permit| client.charge())
+    let Some(_connection) =
+      client.connect().filter(|_connection| client.charge())
     else {
       return rejected(Outcome::RateLimited);
     };
 
     let sandbox = self.sandbox.clone();
 
-    let Some(_permit) = sandbox.permit() else {
-      return rejected(Outcome::Busy);
-    };
-
     if sandbox.is_exhausted()? {
       return rejected(Outcome::Exhausted);
     }
 
-    let ready = sandbox.is_ready();
+    let permits = async {
+      let permit = client.permit().await;
 
-    if !ready {
-      self.notify(r#"{"kind":"starting"}"#).await;
-    }
+      sandbox.permit().await.map(|permits| (permit, permits))
+    };
 
-    let mut container = sandbox.container().await?;
+    let Some(permits) = self.wait(permits, r#"{"kind":"waiting"}"#).await
+    else {
+      return Ok(None);
+    };
 
-    if !ready {
-      self.notify(r#"{"kind":"started"}"#).await;
-    }
+    let Some(_permits) = permits else {
+      return rejected(Outcome::Busy);
+    };
+
+    let Some(container) = self
+      .wait(sandbox.container(), r#"{"kind":"starting"}"#)
+      .await
+    else {
+      return Ok(None);
+    };
+
+    let mut container = container?;
+
+    self.notify(r#"{"kind":"started"}"#).await;
 
     let mut recorder = Recorder::new(task);
 
@@ -84,8 +100,16 @@ impl Connection {
     Self {
       client,
       executions,
+      pending: VecDeque::new(),
       sandbox,
       socket,
+    }
+  }
+
+  async fn next(&mut self) -> Option<ClientMessage> {
+    match self.pending.pop_front() {
+      Some(message) => Some(message),
+      None => self.receive().await,
     }
   }
 
@@ -142,7 +166,7 @@ impl Connection {
             return Ok(None);
           }
         }
-        message = self.receive() => match message {
+        message = self.next() => match message {
           Some(ClientMessage::Eof) => container.close_stdin(),
           Some(ClientMessage::Stdin { data }) => {
             let data = data.into_bytes();
@@ -168,6 +192,8 @@ impl Connection {
       return;
     };
 
+    let start = Instant::now();
+
     let completion = self.execute(code, task).await.unwrap_or_else(|error| {
       tracing::error!("{}", error.chain());
 
@@ -176,6 +202,13 @@ impl Connection {
         outcome: Outcome::Error,
       })
     });
+
+    tracing::info!(
+      outcome = ?completion.as_ref().map(|completion| completion.outcome),
+      seconds = start.elapsed().as_secs_f32(),
+      task = <&str>::from(task),
+      "run finished",
+    );
 
     if let Some(completion) = completion {
       let message = serde_json::to_string(&completion).unwrap();
@@ -187,6 +220,35 @@ impl Connection {
       })
       .await
       .ok();
+    }
+  }
+
+  async fn wait<T>(
+    &mut self,
+    future: impl Future<Output = T>,
+    notice: &'static str,
+  ) -> Option<T> {
+    let mut future = pin!(future);
+
+    if let Ok(output) = timeout(Self::NOTICE_DELAY, &mut future).await {
+      return Some(output);
+    }
+
+    self.notify(notice).await;
+
+    loop {
+      select! {
+        output = &mut future => return Some(output),
+        message = self.receive() => {
+          let message = message?;
+
+          if self.pending.len() == Self::PENDING_LIMIT {
+            return None;
+          }
+
+          self.pending.push_back(message);
+        }
+      }
     }
   }
 }

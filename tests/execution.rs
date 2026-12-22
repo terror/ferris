@@ -19,12 +19,12 @@ impl Execution {
       .collect()
   }
 
-  pub(crate) fn new(
+  pub(crate) fn connect(
     server: &Server,
     task: &str,
     code: &str,
     stdin: &str,
-  ) -> Self {
+  ) -> WebSocket<MaybeTlsStream<TcpStream>> {
     let (mut socket, _response) =
       tungstenite::connect(format!("ws://{}/api/run", server.address()))
         .unwrap();
@@ -36,6 +36,17 @@ impl Execution {
     ] {
       socket.send(Message::text(message.to_string())).unwrap();
     }
+
+    socket
+  }
+
+  pub(crate) fn new(
+    server: &Server,
+    task: &str,
+    code: &str,
+    stdin: &str,
+  ) -> Self {
+    let mut socket = Self::connect(server, task, code, stdin);
 
     let mut execution = Self {
       compiled: false,

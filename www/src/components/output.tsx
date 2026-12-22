@@ -23,9 +23,10 @@ export function Output({
 }) {
   const snapshot = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
 
-  const { running, segments, task } = snapshot;
+  const { pending, running, segments, task } = snapshot;
 
-  const interactive = running && (task === 'run' || task === 'test');
+  const interactive =
+    running && !pending && (task === 'run' || task === 'test');
 
   const [line, setLine] = useState('');
 

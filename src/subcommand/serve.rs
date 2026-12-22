@@ -9,7 +9,7 @@ use {
     routing::{get, post},
   },
   axum_server::Handle,
-  tokio::{runtime, task::block_in_place},
+  tokio::runtime,
   tower_http::{
     compression::CompressionLayer, set_header::SetResponseHeaderLayer,
   },
@@ -31,6 +31,23 @@ pub(crate) struct Serve {
     long
   )]
   address: IpAddr,
+  #[arg(
+    env = "FERRIS_BACKUP_CREDENTIALS",
+    help = "Sign backup uploads with <KEY_ID:SECRET>",
+    hide_env_values = true,
+    long,
+    requires = "backup_url",
+    value_name = "KEY_ID:SECRET"
+  )]
+  backup_credentials: Option<String>,
+  #[arg(
+    env = "FERRIS_BACKUP_URL",
+    help = "Upload snippets to S3-compatible bucket <URL> every day",
+    long,
+    requires = "backup_credentials",
+    value_name = "URL"
+  )]
+  backup_url: Option<String>,
   #[arg(
     env = "FERRIS_CLIENT_ADDRESS_HEADER",
     help = "Read client addresses from <HEADER>, which a trusted proxy must set",
@@ -56,6 +73,14 @@ pub(crate) struct Serve {
   machine_limit: u32,
   #[arg(default_value_t = 8080, env = "PORT", help = "Listen on <PORT>", long)]
   port: u16,
+  #[arg(
+    default_value_t = 16,
+    env = "FERRIS_QUEUE_LIMIT",
+    help = "Allow at most <COUNT> runs to wait for a turn",
+    long,
+    value_name = "COUNT"
+  )]
+  queue_limit: usize,
   #[arg(
     env = "FERRIS_RAILWAY_ENVIRONMENT",
     help = "Run containers on a Railway machine in environment <ID>",
@@ -175,8 +200,12 @@ impl Serve {
     StaticAsset::get(uri.path().trim_start_matches('/'))
   }
 
-  async fn health() -> &'static str {
-    "ok"
+  async fn health(
+    Extension(sandbox): SandboxExtension,
+  ) -> ServerResult<&'static str> {
+    ensure!(sandbox.is_healthy(), server_error::SandboxUnavailable);
+
+    Ok("ok")
   }
 
   async fn log_layer(request: Request, next: Next) -> Response {
@@ -198,7 +227,7 @@ impl Serve {
   fn router(
     clients: Clients,
     sandbox: Arc<Sandbox>,
-    snippets: Snippets,
+    snippets: Arc<Snippets>,
   ) -> Router {
     Router::new()
       .route("/api/run", get(Self::execute))
@@ -216,7 +245,7 @@ impl Serve {
       .layer(Extension(Arc::new(clients)))
       .layer(Extension(Arc::new(Executions::default())))
       .layer(Extension(sandbox))
-      .layer(Extension(Arc::new(snippets)))
+      .layer(Extension(snippets))
       .layer(CompressionLayer::new())
       .layer(SetResponseHeaderLayer::overriding(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -265,11 +294,27 @@ impl Serve {
     let database =
       Arc::new(Database::create(path).context(error::DatabaseOpen { path })?);
 
-    let snippets = Snippets::new(
-      database.clone(),
-      u64::from(self.storage_limit) * 1024 * 1024,
-    )
-    .context(error::DatabaseInitialize { path })?;
+    let snippets = Arc::new(
+      Snippets::new(
+        database.clone(),
+        u64::from(self.storage_limit) * 1024 * 1024,
+      )
+      .context(error::DatabaseInitialize { path })?,
+    );
+
+    if let Some((credentials, url)) =
+      self.backup_credentials.zip(self.backup_url)
+    {
+      tokio::spawn(
+        Backup {
+          credentials,
+          path: path.with_extension("jsonl"),
+          snippets: snippets.clone(),
+          url,
+        }
+        .run(),
+      );
+    }
 
     let machine = self
       .railway_environment
@@ -296,6 +341,7 @@ impl Serve {
         runtime: self.sandbox_runtime,
         time_limit: Duration::from_secs(self.time_limit.into()),
       },
+      self.queue_limit,
       self.run_limit,
       self.warm_limit,
     );

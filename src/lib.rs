@@ -1,12 +1,12 @@
 use {
   self::{
-    arguments::Arguments, client::Client, client_message::ClientMessage,
-    clients::Clients, completion::Completion, connection::Connection,
-    container::Container, docker::Docker, error::Error, error_ext::ErrorExt,
-    event::Event, execution::Execution, executions::Executions,
-    machine::Machine, outcome::Outcome, output::Output, recorder::Recorder,
-    sandbox::Sandbox, server_error::ServerError, snippet::Snippet,
-    snippet_request::SnippetRequest, snippets::Snippets,
+    arguments::Arguments, backup::Backup, client::Client,
+    client_message::ClientMessage, clients::Clients, completion::Completion,
+    connection::Connection, container::Container, docker::Docker, entry::Entry,
+    error::Error, error_ext::ErrorExt, event::Event, execution::Execution,
+    executions::Executions, machine::Machine, outcome::Outcome, output::Output,
+    recorder::Recorder, sandbox::Sandbox, server_error::ServerError,
+    snippet::Snippet, snippet_request::SnippetRequest, snippets::Snippets,
     stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
     task::Task, throttle::Throttle, usage::Usage,
   },
@@ -16,26 +16,30 @@ use {
     http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
   },
-  camino::Utf8PathBuf,
+  camino::{Utf8Path, Utf8PathBuf},
   clap::{Parser, ValueHint},
   jiff::Timestamp,
   rand::distr::{Alphanumeric, SampleString},
   redb::{Database, ReadableDatabase, ReadableTable, TableDefinition},
   serde::{Deserialize, Serialize},
-  serde_json::{Value, json},
+  serde_json::{Value, json, value::RawValue},
   serde_with::{base64::Base64, serde_as},
   snafu::{ErrorCompat, OptionExt, ResultExt, Snafu, ensure},
   std::{
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
     collections::{BTreeMap, VecDeque},
-    future, io, iter, mem,
+    fs::File,
+    future,
+    io::{self, BufRead, BufReader, BufWriter, Write},
+    iter, mem,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     num::NonZeroUsize,
+    pin::pin,
     process::{self, ExitCode, Stdio},
     sync::{
       Arc, Mutex,
-      atomic::{self, AtomicU64},
+      atomic::{self, AtomicBool, AtomicU64},
     },
     time::{Duration, Instant},
   },
@@ -49,12 +53,14 @@ use {
       Notify, Semaphore, SemaphorePermit,
       mpsc::{self, error::TrySendError},
     },
+    task::block_in_place,
     time::{sleep, timeout},
   },
   tracing_subscriber::EnvFilter,
 };
 
 mod arguments;
+mod backup;
 mod client;
 mod client_message;
 mod clients;
@@ -62,6 +68,7 @@ mod completion;
 mod connection;
 mod container;
 mod docker;
+mod entry;
 mod error;
 mod error_ext;
 mod event;

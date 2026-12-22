@@ -3,6 +3,23 @@ use super::*;
 #[derive(Debug, Snafu)]
 #[snafu(context(suffix(false)), visibility(pub(crate)))]
 pub(crate) enum Error {
+  #[snafu(display("failed to export snippets to `{path}`"))]
+  BackupExport {
+    backtrace: Option<Backtrace>,
+    path: Utf8PathBuf,
+    source: ServerError,
+  },
+  #[snafu(display("failed to import snippets from `{path}`"))]
+  BackupImport {
+    backtrace: Option<Backtrace>,
+    path: Utf8PathBuf,
+    source: ServerError,
+  },
+  #[snafu(display("failed to upload backup: {message}"))]
+  BackupUpload {
+    backtrace: Option<Backtrace>,
+    message: String,
+  },
   #[snafu(display("failed to bind listener to `{address}`"))]
   BindListener {
     address: SocketAddr,
@@ -23,6 +40,11 @@ pub(crate) enum Error {
   },
   #[snafu(display("failed to wait for container"))]
   ContainerWait {
+    backtrace: Option<Backtrace>,
+    source: io::Error,
+  },
+  #[snafu(display("failed to run `curl`"))]
+  CurlSpawn {
     backtrace: Option<Backtrace>,
     source: io::Error,
   },

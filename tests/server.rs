@@ -23,6 +23,13 @@ impl Server {
     command
   }
 
+  pub(crate) fn get(&self, path: &str) -> Result<String, ureq::Error> {
+    ureq::get(format!("http://{}{path}", self.address))
+      .call()?
+      .body_mut()
+      .read_to_string()
+  }
+
   pub(crate) fn new() -> Self {
     Self::with_arguments(&[])
   }

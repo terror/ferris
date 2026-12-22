@@ -1,15 +1,22 @@
 use super::*;
 
 pub(crate) struct Client {
-  permits: Semaphore,
+  connections: Semaphore,
+  runs: Semaphore,
   throttle: Mutex<Throttle>,
 }
 
 impl Client {
-  const RUN_LIMIT: usize = 2;
+  const CONNECTION_LIMIT: usize = 4;
+
+  const RUN_LIMIT: usize = 1;
 
   pub(crate) fn charge(&self) -> bool {
     self.throttle.lock().unwrap().charge(Instant::now())
+  }
+
+  pub(crate) fn connect(&self) -> Option<SemaphorePermit<'_>> {
+    self.connections.try_acquire().ok()
   }
 
   pub(crate) fn is_idle(&self) -> bool {
@@ -18,12 +25,13 @@ impl Client {
 
   pub(crate) fn new() -> Self {
     Self {
-      permits: Semaphore::new(Self::RUN_LIMIT),
+      connections: Semaphore::new(Self::CONNECTION_LIMIT),
+      runs: Semaphore::new(Self::RUN_LIMIT),
       throttle: Mutex::new(Throttle::new(Instant::now())),
     }
   }
 
-  pub(crate) fn permit(&self) -> Option<SemaphorePermit<'_>> {
-    self.permits.try_acquire().ok()
+  pub(crate) async fn permit(&self) -> SemaphorePermit<'_> {
+    self.runs.acquire().await.unwrap()
   }
 }

@@ -1,0 +1,29 @@
+name: Monitor
+
+on:
+  schedule:
+  - cron: 17 13 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: oven-sh/setup-bun@v2.2.0
+      with:
+        bun-version: 1.5.0
+
+    - name: Run a Program
+      env:
+        FERRIS_URL: https://ferris-production.up.railway.app
+      run: bun .github/scripts/monitor.ts

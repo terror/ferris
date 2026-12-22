@@ -3,11 +3,11 @@ use {
   serde_json::{Value, json},
   std::{
     io::{BufRead, BufReader},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     process::{Child, Command, Stdio},
   },
   tempfile::TempDir,
-  tungstenite::Message,
+  tungstenite::{Message, WebSocket, stream::MaybeTlsStream},
 };
 
 #[cfg(unix)]

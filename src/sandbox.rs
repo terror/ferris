@@ -3,8 +3,10 @@ use super::*;
 pub(crate) struct Sandbox {
   containers: Mutex<VecDeque<Container>>,
   docker: Arc<Docker>,
+  is_healthy: AtomicBool,
   notify: Notify,
   permits: Semaphore,
+  queue: Semaphore,
   used: Mutex<Option<Instant>>,
   warm_limit: NonZeroUsize,
 }
@@ -26,7 +28,7 @@ impl Sandbox {
 
     let container = match warm {
       Some(container) => Ok(container),
-      None => self.docker.start().await,
+      None => self.start().await,
     };
 
     self.notify.notify_one();
@@ -40,8 +42,8 @@ impl Sandbox {
     })
   }
 
-  pub(crate) fn is_ready(&self) -> bool {
-    self.docker.machine.is_none() || !self.containers.lock().unwrap().is_empty()
+  pub(crate) fn is_healthy(&self) -> bool {
+    self.is_healthy.load(atomic::Ordering::Relaxed)
   }
 
   fn is_used_within(&self, limit: Duration) -> bool {
@@ -60,7 +62,7 @@ impl Sandbox {
         self.containers.lock().unwrap().clear();
         Self::INTERVAL
       } else if self.warm_count() < self.warm_limit.get() {
-        match self.docker.start().await {
+        match self.start().await {
           Ok(container) => {
             self.containers.lock().unwrap().push_back(container);
             continue;
@@ -96,14 +98,17 @@ impl Sandbox {
 
   pub(crate) fn new(
     docker: Docker,
+    queue_limit: usize,
     run_limit: usize,
     warm_limit: NonZeroUsize,
   ) -> Arc<Self> {
     let sandbox = Arc::new(Self {
       containers: Mutex::new(VecDeque::new()),
       docker: Arc::new(docker),
+      is_healthy: AtomicBool::new(true),
       notify: Notify::new(),
       permits: Semaphore::new(run_limit),
+      queue: Semaphore::new(run_limit + queue_limit),
       used: Mutex::new(None),
       warm_limit,
     });
@@ -115,8 +120,22 @@ impl Sandbox {
     sandbox
   }
 
-  pub(crate) fn permit(&self) -> Option<SemaphorePermit<'_>> {
-    self.permits.try_acquire().ok()
+  pub(crate) async fn permit(
+    &self,
+  ) -> Option<(SemaphorePermit<'_>, SemaphorePermit<'_>)> {
+    let place = self.queue.try_acquire().ok()?;
+
+    Some((place, self.permits.acquire().await.unwrap()))
+  }
+
+  async fn start(&self) -> Result<Container> {
+    let result = self.docker.start().await;
+
+    self
+      .is_healthy
+      .store(result.is_ok(), atomic::Ordering::Relaxed);
+
+    result
   }
 
   pub(crate) fn time_limit(&self) -> Duration {

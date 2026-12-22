@@ -40,10 +40,10 @@ interface Snapshot {
   diagnostics: CompilerDiagnostic[];
   duration: number;
   outcome: Outcome | undefined;
+  pending: 'starting' | 'waiting' | undefined;
   running: boolean;
   segments: Segment[];
   source: string;
-  starting: boolean;
   task: Task;
 }
 
@@ -52,10 +52,10 @@ const IDLE: Snapshot = {
   diagnostics: [],
   duration: 0,
   outcome: undefined,
+  pending: undefined,
   running: false,
   segments: [],
   source: '',
-  starting: false,
   task: 'run',
 };
 
@@ -128,8 +128,8 @@ export class Runner extends Store<Snapshot> {
     this.update({
       duration: performance.now() - this.started,
       outcome,
+      pending: undefined,
       running: false,
-      starting: false,
     });
   }
 
@@ -289,16 +289,22 @@ export class Runner extends Store<Snapshot> {
           | (Outcome & { execution: string | null })
           | { kind: 'compiled' }
           | { kind: 'started' }
-          | { kind: 'starting' };
+          | { kind: 'starting' }
+          | { kind: 'waiting' };
 
         if (message.kind === 'compiled') {
           this.update({ compiled: true });
           return;
         }
 
-        if (message.kind === 'started' || message.kind === 'starting') {
+        if (message.kind === 'started') {
           this.started = performance.now();
-          this.update({ starting: message.kind === 'starting' });
+          this.update({ pending: undefined });
+          return;
+        }
+
+        if (message.kind === 'starting' || message.kind === 'waiting') {
+          this.update({ pending: message.kind });
           return;
         }
 

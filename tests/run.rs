@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn busy() {
-  let server = Server::with_arguments(&["--run-limit", "0"]);
+  let server =
+    Server::with_arguments(&["--queue-limit", "0", "--run-limit", "0"]);
 
   assert_eq!(
     Execution::new(&server, "run", "", "").outcome,
@@ -107,8 +108,19 @@ fn program() {
 }
 
 #[test]
-fn rate_limited() {
+fn queue() {
   let server = Server::with_arguments(&["--run-limit", "0"]);
+
+  assert_eq!(
+    Execution::connect(&server, "run", "", "").read().unwrap(),
+    Message::text(r#"{"kind":"waiting"}"#),
+  );
+}
+
+#[test]
+fn rate_limited() {
+  let server =
+    Server::with_arguments(&["--queue-limit", "0", "--run-limit", "0"]);
 
   let run = || Execution::new(&server, "run", "", "").outcome;
 
@@ -121,10 +133,17 @@ fn rate_limited() {
 
 #[test]
 fn sandbox_unavailable() {
+  let server = Server::new();
+
   assert_eq!(
-    Execution::new(&Server::new(), "run", "", "").outcome,
+    Execution::new(&server, "run", "", "").outcome,
     json!({ "kind": "error" }),
   );
+
+  assert!(matches!(
+    server.get("/health"),
+    Err(ureq::Error::StatusCode(503)),
+  ));
 }
 
 #[ignore = "requires sandbox image"]

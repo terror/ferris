@@ -20,6 +20,11 @@ const OUTCOMES = {
   timeout: 'Timed out',
 };
 
+const PENDING = {
+  starting: 'Starting up, this can take a few seconds…',
+  waiting: 'Waiting for a turn…',
+};
+
 const PROGRESS: Record<Task, string> = {
   assembly: 'Assembling…',
   clippy: 'Checking…',
@@ -44,12 +49,12 @@ export function describe({
   compiled,
   duration,
   outcome,
+  pending,
   running,
-  starting,
   task,
 }: ReturnType<Runner['getSnapshot']>): string {
-  if (starting) {
-    return 'Starting up, this can take a few seconds…';
+  if (pending) {
+    return PENDING[pending];
   }
 
   if (running) {

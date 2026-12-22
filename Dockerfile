@@ -23,7 +23,7 @@ RUN tar --extract --file /railway.tar.gz --directory /usr/local/bin railway
 FROM debian:trixie-slim
 
 RUN apt-get update \
-  && apt-get install --no-install-recommends --yes ca-certificates \
+  && apt-get install --no-install-recommends --yes ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /data

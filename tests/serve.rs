@@ -24,20 +24,6 @@ fn address_in_use() {
   );
 }
 
-#[test]
-fn health() {
-  let server = Server::new();
-
-  let body = ureq::get(format!("http://{}/health", server.address()))
-    .call()
-    .unwrap()
-    .body_mut()
-    .read_to_string()
-    .unwrap();
-
-  assert_eq!(body, "ok");
-}
-
 #[cfg(unix)]
 #[test]
 fn terminates_gracefully() {
