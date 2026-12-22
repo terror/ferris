@@ -16,6 +16,8 @@ impl StaticAsset {
 
   const INDEX: &str = "index.html";
 
+  const TITLE: &str = "<title>ferris</title>";
+
   pub(crate) fn get(path: &str) -> ServerResult<Self> {
     let hashed = path.starts_with(Self::HASHED);
 
@@ -38,6 +40,17 @@ impl StaticAsset {
       content_type: file.metadata.mimetype().into(),
       content: file.data,
     })
+  }
+
+  pub(crate) fn with_preview(self, preview: &Preview) -> Self {
+    let content = str::from_utf8(&self.content)
+      .unwrap()
+      .replace(Self::TITLE, &preview.to_string());
+
+    Self {
+      content: content.into_bytes().into(),
+      ..self
+    }
   }
 }
 

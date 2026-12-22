@@ -359,8 +359,21 @@ impl Serve {
       .context(error::Serve)
   }
 
-  async fn shared() -> ServerResult<Response> {
-    Ok(([("x-robots-tag", "noindex")], StaticAsset::get("")?).into_response())
+  async fn shared(
+    snippets: SnippetsExtension,
+    Path(id): Path<String>,
+  ) -> ServerResult<Response> {
+    let index = StaticAsset::get("")?;
+
+    let index = match block_in_place(|| snippets.get(&id)) {
+      Ok(snippet) => {
+        index.with_preview(&serde_json::from_slice::<Preview>(&snippet)?)
+      }
+      Err(ServerError::SnippetNotFound { .. }) => index,
+      Err(error) => return Err(error),
+    };
+
+    Ok(([("x-robots-tag", "noindex")], index).into_response())
   }
 
   async fn snippet(

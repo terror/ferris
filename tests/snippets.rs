@@ -17,12 +17,19 @@ fn code() {
   ));
 
   for path in ["e", "s"] {
-    assert_eq!(
+    let mut response =
       ureq::get(format!("http://{}/{path}/{id}", server.address()))
         .call()
+        .unwrap();
+
+    assert_eq!(response.headers()["x-robots-tag"], "noindex");
+
+    assert!(
+      response
+        .body_mut()
+        .read_to_string()
         .unwrap()
-        .headers()["x-robots-tag"],
-      "noindex",
+        .contains("<title>Rust snippet · ferris</title>")
     );
   }
 }

@@ -46,8 +46,8 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-function replace(insert: string) {
-  const view = EditorView.findFromDOM(screen.getByLabelText('Code'))!;
+async function replace(insert: string) {
+  const view = EditorView.findFromDOM(await screen.findByLabelText('Code'))!;
 
   act(() => {
     view.dispatch({
@@ -56,22 +56,22 @@ function replace(insert: string) {
   });
 }
 
-test('drafts are restored', () => {
+test('drafts are restored', async () => {
   const { unmount } = open();
 
-  const view = EditorView.findFromDOM(screen.getByLabelText('Code'))!;
+  const view = EditorView.findFromDOM(await screen.findByLabelText('Code'))!;
 
   expect(view.state.doc.toString()).toBe(
     'fn main() {\n    println!("Hello, world!");\n}\n'
   );
 
-  replace('foo');
+  await replace('foo');
 
   unmount();
 
   open();
 
-  expect(screen.getByLabelText('Code').textContent).toBe('foo');
+  expect((await screen.findByLabelText('Code')).textContent).toBe('foo');
 });
 
 test('programs can be run, given input, stopped, and formatted', async () => {
@@ -107,7 +107,7 @@ test('programs can be run, given input, stopped, and formatted', async () => {
 
   open(`ws://127.0.0.1:${server.port}`);
 
-  replace('foo');
+  await replace('foo');
 
   fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
@@ -193,7 +193,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
 
   const { unmount } = open(`ws://127.0.0.1:${server.port}`);
 
-  replace('foo');
+  await replace('foo');
 
   fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
@@ -215,7 +215,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
     method: 'POST',
   });
 
-  replace('bob');
+  await replace('bob');
 
   fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 
@@ -258,9 +258,9 @@ test('gists can be imported', async () => {
 
   open();
 
-  replace('foo');
+  await replace('foo');
 
-  replace('https://gist.github.com/0123456789abcdef0123');
+  await replace('https://gist.github.com/0123456789abcdef0123');
 
   await waitFor(() => {
     expect(screen.getByLabelText('Code').textContent).toBe('baz');
@@ -286,7 +286,11 @@ test('snippets can be embedded', async () => {
 
   expect(link.getAttribute('href')).toBe('/s/bar');
 
-  replace('baz');
+  fireEvent.pointerEnter(screen.getByText('foo'));
+
+  await screen.findByLabelText('Code');
+
+  await replace('baz');
 
   fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 
@@ -294,10 +298,12 @@ test('snippets can be embedded', async () => {
   expect(localStorage.length).toBe(0);
 });
 
-test('theme can be toggled', () => {
+test('theme can be toggled', async () => {
   open();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Use dark theme' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Use dark theme' })
+  );
 
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(localStorage.getItem('theme')).toBe('dark');

@@ -1,4 +1,5 @@
 import { edits } from '@/lib/diagnostics';
+import { SYNTAX } from '@/lib/syntax';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import {
   defaultKeymap,
@@ -23,30 +24,6 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
-import { tags } from '@lezer/highlight';
-
-const highlightStyle = HighlightStyle.define([
-  { color: 'var(--syntax-comment)', tag: tags.comment },
-  {
-    color: 'var(--syntax-function)',
-    tag: [
-      tags.function(tags.propertyName),
-      tags.function(tags.variableName),
-      tags.macroName,
-    ],
-  },
-  { color: 'var(--syntax-keyword)', tag: [tags.keyword, tags.self] },
-  {
-    color: 'var(--syntax-literal)',
-    tag: [tags.bool, tags.number],
-  },
-  { color: 'var(--syntax-meta)', tag: [tags.labelName, tags.meta] },
-  {
-    color: 'var(--syntax-string)',
-    tag: [tags.character, tags.escape, tags.string],
-  },
-  { color: 'var(--syntax-type)', tag: tags.typeName },
-]);
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'transparent', height: '100%' },
@@ -147,7 +124,7 @@ export function createEditor(
       lineNumbers(),
       lintGutter(),
       rust(),
-      syntaxHighlighting(highlightStyle),
+      syntaxHighlighting(HighlightStyle.define(SYNTAX)),
       theme,
     ],
     parent,

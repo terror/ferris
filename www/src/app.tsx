@@ -1,8 +1,18 @@
-import { Embed } from '@/components/embed';
-import { Playground } from '@/components/playground';
 import type { Navigation } from '@/lib/navigation';
 import type { Runner } from '@/lib/runner';
-import { useSyncExternalStore } from 'react';
+import { lazy, Suspense, useSyncExternalStore } from 'react';
+
+const Embed = lazy(async () => {
+  const { Embed } = await import('@/components/embed');
+
+  return { default: Embed };
+});
+
+const Playground = lazy(async () => {
+  const { Playground } = await import('@/components/playground');
+
+  return { default: Playground };
+});
 
 const MESSAGES = {
   failed: 'Couldn’t load this snippet. Check your connection and try again.',
@@ -33,19 +43,21 @@ export function App({
     );
   }
 
-  if (embedded && id !== undefined && original !== undefined) {
-    return <Embed id={id} key={version} original={original} runner={runner} />;
-  }
-
   return (
-    <Playground
-      draft={draft}
-      id={id}
-      key={version}
-      onOpen={navigation.open}
-      onShare={navigation.share}
-      original={original}
-      runner={runner}
-    />
+    <Suspense>
+      {embedded && id !== undefined && original !== undefined ? (
+        <Embed id={id} key={version} original={original} runner={runner} />
+      ) : (
+        <Playground
+          draft={draft}
+          id={id}
+          key={version}
+          onOpen={navigation.open}
+          onShare={navigation.share}
+          original={original}
+          runner={runner}
+        />
+      )}
+    </Suspense>
   );
 }

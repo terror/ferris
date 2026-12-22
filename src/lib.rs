@@ -5,7 +5,7 @@ use {
     connection::Connection, container::Container, docker::Docker, entry::Entry,
     error::Error, error_ext::ErrorExt, event::Event, execution::Execution,
     executions::Executions, host::Host, machine::Machine, outcome::Outcome,
-    output::Output, recorder::Recorder, sandbox::Sandbox,
+    output::Output, preview::Preview, recorder::Recorder, sandbox::Sandbox,
     server_error::ServerError, snippet::Snippet,
     snippet_request::SnippetRequest, snippets::Snippets,
     stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
@@ -30,6 +30,7 @@ use {
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
     collections::{BTreeMap, VecDeque},
+    fmt::{self, Display, Formatter},
     fs::File,
     future,
     io::{self, BufRead, BufReader, BufWriter, Write},
@@ -79,6 +80,7 @@ mod host;
 mod machine;
 mod outcome;
 mod output;
+mod preview;
 mod recorder;
 mod sandbox;
 mod server_error;
