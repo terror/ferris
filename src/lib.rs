@@ -1,7 +1,6 @@
 use {
   self::{
-    arguments::Arguments, backup::Backup, check_request::CheckRequest,
-    check_response::CheckResponse, checker::Checker, client::Client,
+    arguments::Arguments, backup::Backup, client::Client,
     client_message::ClientMessage, clients::Clients,
     command_error::CommandError, command_ext::CommandExt,
     completion::Completion, connection::Connection, container::Container,
@@ -80,9 +79,6 @@ mod arguments;
 mod backup;
 #[cfg(test)]
 mod bindings;
-mod check_request;
-mod check_response;
-mod checker;
 mod client;
 mod client_message;
 mod clients;

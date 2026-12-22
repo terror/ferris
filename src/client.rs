@@ -1,25 +1,18 @@
 use super::*;
 
 pub(crate) struct Client {
-  checks: Arc<Semaphore>,
   connections: Arc<Semaphore>,
   runs: Arc<Semaphore>,
   throttle: Mutex<Throttle>,
 }
 
 impl Client {
-  const CHECK_LIMIT: usize = 2;
-
   const CONNECTION_LIMIT: usize = 4;
 
   const RUN_LIMIT: usize = 1;
 
   pub(crate) fn charge(&self) -> bool {
     self.throttle.lock().unwrap().charge(Instant::now())
-  }
-
-  pub(crate) fn check_permit(&self) -> Option<OwnedSemaphorePermit> {
-    self.checks.clone().try_acquire_owned().ok()
   }
 
   pub(crate) fn connect(&self) -> Option<OwnedSemaphorePermit> {
@@ -34,7 +27,6 @@ impl Client {
 
   pub(crate) fn new() -> Self {
     Self {
-      checks: Arc::new(Semaphore::new(Self::CHECK_LIMIT)),
       connections: Arc::new(Semaphore::new(Self::CONNECTION_LIMIT)),
       runs: Arc::new(Semaphore::new(Self::RUN_LIMIT)),
       throttle: Mutex::new(Throttle::new(Instant::now())),

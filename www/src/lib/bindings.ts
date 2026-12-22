@@ -1,9 +1,3 @@
-import type { CompilerDiagnostic } from '@/lib/diagnostics';
-
-export type CheckRequest = { code: string, };
-
-export type CheckResponse = { diagnostics: CompilerDiagnostic[], };
-
 export type ClientMessage = { "kind": "eof" } | { "kind": "run", code: string, task: Task, } | { "kind": "stdin", data: string, };
 
 export type Completion = { execution: string | null, outcome: Outcome, };

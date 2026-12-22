@@ -1,8 +1,6 @@
 import { App } from '@/app';
-import { Checker } from '@/lib/checker';
 import { Navigation } from '@/lib/navigation';
 import { Runner } from '@/lib/runner';
-import { diagnosticCount } from '@codemirror/lint';
 import { EditorView } from '@codemirror/view';
 import {
   act,
@@ -24,13 +22,7 @@ function open(url = 'ws://127.0.0.1:1') {
 
   navigations.push(navigation);
 
-  return render(
-    <App
-      checker={new Checker(`${url}/check`)}
-      navigation={navigation}
-      runner={runner}
-    />
-  );
+  return render(<App navigation={navigation} runner={runner} />);
 }
 
 function respond(...responses: Response[]) {
@@ -321,55 +313,6 @@ test('snippets can be embedded', async () => {
 
   expect(screen.getByLabelText('Code').textContent).toBe('foo');
   expect(localStorage.length).toBe(0);
-});
-
-test('code is checked as it is typed', async () => {
-  using server = serve({
-    fetch: (request, server) =>
-      server.upgrade(request) ? undefined : new Response(),
-    port: 0,
-    websocket: {
-      message(socket) {
-        socket.send(
-          JSON.stringify({
-            diagnostics: [
-              {
-                children: [],
-                code: null,
-                level: 'error',
-                message: 'bar',
-                rendered: null,
-                spans: [
-                  {
-                    column_end: 4,
-                    column_start: 1,
-                    expansion: null,
-                    file_name: 'main.rs',
-                    is_primary: true,
-                    label: null,
-                    line_end: 1,
-                    line_start: 1,
-                    suggested_replacement: null,
-                    suggestion_applicability: null,
-                  },
-                ],
-              },
-            ],
-          })
-        );
-      },
-    },
-  });
-
-  open(`ws://127.0.0.1:${server.port}`);
-
-  await replace('foo');
-
-  const view = EditorView.findFromDOM(screen.getByLabelText('Code'))!;
-
-  await waitFor(() => {
-    expect(diagnosticCount(view.state)).toBe(1);
-  });
 });
 
 test('panes can be resized', async () => {

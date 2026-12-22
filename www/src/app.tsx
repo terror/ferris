@@ -1,5 +1,4 @@
 import { useStore } from '@/hooks/use-store';
-import type { Checker } from '@/lib/checker';
 import type { Navigation } from '@/lib/navigation';
 import type { Runner } from '@/lib/runner';
 import { lazy, Suspense } from 'react';
@@ -23,11 +22,9 @@ const MESSAGES = {
 };
 
 export function App({
-  checker,
   navigation,
   runner,
 }: {
-  checker: Checker;
   navigation: Navigation;
   runner: Runner;
 }) {
@@ -62,7 +59,6 @@ export function App({
       return (
         <Suspense>
           <Playground
-            checker={checker}
             draft={page.draft}
             id={page.id}
             key={version}
