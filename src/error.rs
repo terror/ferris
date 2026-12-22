@@ -82,8 +82,8 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: ServerError,
   },
-  #[snafu(display("Railway API request failed: {message}"))]
-  RailwayApi {
+  #[snafu(display("`railway` failed: {message}"))]
+  Railway {
     backtrace: Option<Backtrace>,
     message: String,
   },
@@ -97,6 +97,8 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: io::Error,
   },
+  #[snafu(display("`railway` timed out"))]
+  RailwayTimeout { backtrace: Option<Backtrace> },
   #[snafu(display("failed to start async runtime"))]
   Runtime {
     backtrace: Option<Backtrace>,

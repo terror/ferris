@@ -316,18 +316,16 @@ impl Serve {
       );
     }
 
-    let machine = self
-      .railway_environment
-      .zip(self.railway_project)
-      .map(|(environment, project)| {
-        Ok(Machine::new(
-          environment,
-          project,
-          Usage::new(database, u64::from(self.machine_limit) * 60)?,
-        ))
-      })
-      .transpose()
-      .context(error::DatabaseInitialize { path })?;
+    let host = match self.railway_environment.zip(self.railway_project) {
+      Some((environment, project)) => Host::Railway(Machine::new(
+        environment,
+        self.sandbox_image.clone(),
+        project,
+        Usage::new(database, u64::from(self.machine_limit) * 60)
+          .context(error::DatabaseInitialize { path })?,
+      )),
+      None => Host::Local,
+    };
 
     println!(
       "listening on http://{}",
@@ -336,8 +334,8 @@ impl Serve {
 
     let sandbox = Sandbox::new(
       Docker {
+        host,
         image: self.sandbox_image,
-        machine,
         runtime: self.sandbox_runtime,
         time_limit: Duration::from_secs(self.time_limit.into()),
       },

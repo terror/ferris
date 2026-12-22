@@ -26,10 +26,6 @@ build-sandbox:
 build-web:
   bun run build
 
-[group: 'build']
-checkpoint:
-  ./bin/checkpoint
-
 [group: 'check']
 ci: forbid fmt-check lint test test-sandbox
   cargo update --locked --package ferris

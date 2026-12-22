@@ -31,7 +31,10 @@ WORKDIR /data
 COPY --from=railway /usr/local/bin/railway /usr/local/bin/railway
 COPY --from=server /app/target/release/ferris /usr/local/bin/ferris
 
+ARG RAILWAY_GIT_COMMIT_SHA
+
 ENV FERRIS_ADDRESS=0.0.0.0
+ENV FERRIS_SANDBOX_IMAGE=ghcr.io/terror/ferris-sandbox:$RAILWAY_GIT_COMMIT_SHA
 ENV RAILWAY_NO_AUTO_UPDATE=1
 ENV RAILWAY_NO_TELEMETRY=1
 

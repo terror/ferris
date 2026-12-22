@@ -1,8 +1,8 @@
 use super::*;
 
 pub(crate) struct Docker {
+  pub(crate) host: Host,
   pub(crate) image: String,
-  pub(crate) machine: Option<Machine>,
   pub(crate) runtime: Option<String>,
   pub(crate) time_limit: Duration,
 }
@@ -28,15 +28,9 @@ impl Docker {
 
   const GRACE: Duration = Duration::from_secs(5);
 
-  async fn command(&self) -> Result<Command> {
-    match &self.machine {
-      Some(machine) => machine.command().await,
-      None => Ok(Command::new("docker")),
-    }
-  }
-
   pub(crate) async fn kill(&self, name: &str) -> Result {
     self
+      .host
       .command()
       .await?
       .args(["kill", name])
@@ -53,7 +47,7 @@ impl Docker {
       Alphanumeric.sample_string(&mut rand::rng(), 16),
     );
 
-    let mut command = self.command().await?;
+    let mut command = self.host.command().await?;
 
     command.args(Self::ARGUMENTS).args(["--name", &name]);
 
@@ -77,11 +71,11 @@ impl Docker {
     let result = self.run().await;
 
     if let Err(error) = &result
-      && let Some(machine) = &self.machine
+      && let Host::Railway(_machine) = &self.host
     {
       tracing::warn!("{}", error.chain());
 
-      machine.forget().await;
+      self.host.reset().await;
 
       return self.run().await;
     }

@@ -4,9 +4,10 @@ use {
     client_message::ClientMessage, clients::Clients, completion::Completion,
     connection::Connection, container::Container, docker::Docker, entry::Entry,
     error::Error, error_ext::ErrorExt, event::Event, execution::Execution,
-    executions::Executions, machine::Machine, outcome::Outcome, output::Output,
-    recorder::Recorder, sandbox::Sandbox, server_error::ServerError,
-    snippet::Snippet, snippet_request::SnippetRequest, snippets::Snippets,
+    executions::Executions, host::Host, machine::Machine, outcome::Outcome,
+    output::Output, recorder::Recorder, sandbox::Sandbox,
+    server_error::ServerError, snippet::Snippet,
+    snippet_request::SnippetRequest, snippets::Snippets,
     stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
     task::Task, throttle::Throttle, usage::Usage,
   },
@@ -74,6 +75,7 @@ mod error_ext;
 mod event;
 mod execution;
 mod executions;
+mod host;
 mod machine;
 mod outcome;
 mod output;

@@ -1,10 +1,11 @@
 use super::*;
 
 pub(crate) struct Machine {
-  pub(crate) environment: String,
+  environment: String,
   id: tokio::sync::Mutex<Option<String>>,
-  pub(crate) project: String,
-  pub(crate) usage: Usage,
+  image: String,
+  project: String,
+  usage: Usage,
 }
 
 impl Machine {
@@ -20,46 +21,58 @@ impl Machine {
 
   pub(crate) const IDLE_LIMIT: Duration = Duration::from_mins(5);
 
+  const LIMIT: Duration = Duration::from_mins(5);
+
   const NAME: &str = "ferris";
 
   const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
   const POLL_LIMIT: usize = 60;
 
+  const PREPARE: &str = r#"
+    set -e
+
+    if ! docker image inspect "$image" > /dev/null 2>&1; then
+      docker pull --quiet "$image"
+
+      docker image ls --format '{{.Repository}}:{{.Tag}}' \
+        | grep --fixed-strings --invert-match --line-regexp "$image" \
+        | xargs --no-run-if-empty docker image rm \
+        || true
+    fi
+  "#;
+
   const SESSION_LIMIT: &str = "3600";
 
-  pub(crate) const SLEEP_LIMIT: Duration = Duration::from_mins(1);
+  const SLEEP_LIMIT: Duration = Duration::from_mins(1);
 
   async fn api(&self, query: &str, variables: Value) -> Result<Value> {
-    let output = Command::new("railway")
-      .args(["api", query, "--compact", "--variables"])
-      .arg(variables.to_string())
-      .kill_on_drop(true)
-      .output()
-      .await
-      .context(error::RailwaySpawn)?;
+    let output = Self::output(
+      Command::new("railway")
+        .args(["api", query, "--compact", "--variables"])
+        .arg(variables.to_string()),
+    )
+    .await?;
 
-    ensure! {
-      output.status.success(),
-      error::RailwayApi {
-        message: output.stderr.trim_ascii().escape_ascii().to_string(),
-      },
-    }
-
-    serde_json::from_slice(&output.stdout).context(error::RailwayResponse)
+    serde_json::from_slice(&output).context(error::RailwayResponse)
   }
 
   pub(crate) async fn command(&self) -> Result<Command> {
-    let id = self.id().await?;
+    let mut command = self.exec(&self.id().await?);
 
+    command.args(["timeout", Self::SESSION_LIMIT, "docker"]);
+
+    Ok(command)
+  }
+
+  fn exec(&self, id: &str) -> Command {
     let mut command = Command::new("railway");
 
     command
       .args(["sandbox", "exec", "--environment", &self.environment])
-      .args(["--id", &id, "--project", &self.project])
-      .args(["--", "timeout", Self::SESSION_LIMIT, "docker"]);
+      .args(["--id", id, "--project", &self.project, "--"]);
 
-    Ok(command)
+    command
   }
 
   async fn find(&self) -> Result<Option<(String, String)>> {
@@ -80,10 +93,6 @@ impl Machine {
     )
   }
 
-  pub(crate) async fn forget(&self) {
-    *self.id.lock().await = None;
-  }
-
   async fn id(&self) -> Result<String> {
     let mut id = self.id.lock().await;
 
@@ -93,22 +102,67 @@ impl Machine {
 
     let resolved = self.resolve().await?;
 
+    self.prepare(&resolved).await?;
+
     *id = Some(resolved.clone());
 
     Ok(resolved)
   }
 
+  pub(crate) fn is_exhausted(&self) -> ServerResult<bool> {
+    self.usage.is_exhausted()
+  }
+
   pub(crate) fn new(
     environment: String,
+    image: String,
     project: String,
     usage: Usage,
   ) -> Self {
     Self {
       environment,
       id: tokio::sync::Mutex::new(None),
+      image,
       project,
       usage,
     }
+  }
+
+  async fn output(command: &mut Command) -> Result<Vec<u8>> {
+    let output = timeout(Self::LIMIT, command.kill_on_drop(true).output())
+      .await
+      .ok()
+      .context(error::RailwayTimeout)?
+      .context(error::RailwaySpawn)?;
+
+    ensure! {
+      output.status.success(),
+      error::Railway {
+        message: output.stderr.trim_ascii().escape_ascii().to_string(),
+      },
+    }
+
+    Ok(output.stdout)
+  }
+
+  async fn prepare(&self, id: &str) -> Result {
+    let script = format!("image='{}'\n{}", self.image, Self::PREPARE);
+
+    Self::output(self.exec(id).arg(script)).await?;
+
+    Ok(())
+  }
+
+  pub(crate) fn record(&self, unused: Duration) -> ServerResult {
+    if unused < Self::IDLE_LIMIT + Self::SLEEP_LIMIT {
+      self.usage.record()?;
+    }
+
+    Ok(())
+  }
+
+  pub(crate) async fn reset(&self) {
+    *self.id.lock().await = None;
   }
 
   async fn resolve(&self) -> Result<String> {
@@ -125,7 +179,6 @@ impl Machine {
                   "name": Self::NAME,
                   "resources": { "cpu": 2, "memoryGB": 2 },
                   "sleepAfterIdleMinutes": Self::SLEEP_LIMIT.as_secs() / 60,
-                  "template": { "name": Self::NAME },
                 },
               }),
             )

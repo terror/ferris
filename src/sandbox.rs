@@ -7,7 +7,7 @@ pub(crate) struct Sandbox {
   notify: Notify,
   permits: Semaphore,
   queue: Semaphore,
-  used: Mutex<Option<Instant>>,
+  used: Mutex<Instant>,
   warm_limit: NonZeroUsize,
 }
 
@@ -17,7 +17,7 @@ impl Sandbox {
   const RETRY_INTERVAL: Duration = Duration::from_secs(10);
 
   pub(crate) async fn container(&self) -> Result<Container> {
-    *self.used.lock().unwrap() = Some(Instant::now());
+    *self.used.lock().unwrap() = Instant::now();
 
     let warm = {
       let mut containers = self.containers.lock().unwrap();
@@ -37,28 +37,16 @@ impl Sandbox {
   }
 
   pub(crate) fn is_exhausted(&self) -> Result<bool> {
-    self.docker.machine.as_ref().map_or(Ok(false), |machine| {
-      machine.usage.is_exhausted().context(error::MachineUsage)
-    })
+    self.docker.host.is_exhausted().context(error::MachineUsage)
   }
 
   pub(crate) fn is_healthy(&self) -> bool {
     self.is_healthy.load(atomic::Ordering::Relaxed)
   }
 
-  fn is_used_within(&self, limit: Duration) -> bool {
-    self
-      .used
-      .lock()
-      .unwrap()
-      .is_some_and(|used| used.elapsed() < limit)
-  }
-
   async fn maintain(self: Arc<Self>) {
     loop {
-      let interval = if self.docker.machine.is_some()
-        && !self.is_used_within(Machine::IDLE_LIMIT)
-      {
+      let interval = if self.docker.host.is_idle(self.unused()) {
         self.containers.lock().unwrap().clear();
         Self::INTERVAL
       } else if self.warm_count() < self.warm_limit.get() {
@@ -81,16 +69,10 @@ impl Sandbox {
   }
 
   async fn meter(self: Arc<Self>) {
-    let Some(machine) = &self.docker.machine else {
-      return;
-    };
-
     loop {
       sleep(Usage::INTERVAL).await;
 
-      if self.is_used_within(Machine::IDLE_LIMIT + Machine::SLEEP_LIMIT)
-        && let Err(error) = machine.usage.record()
-      {
+      if let Err(error) = self.docker.host.record(self.unused()) {
         tracing::error!("{}", error.chain());
       }
     }
@@ -109,7 +91,7 @@ impl Sandbox {
       notify: Notify::new(),
       permits: Semaphore::new(run_limit),
       queue: Semaphore::new(run_limit + queue_limit),
-      used: Mutex::new(None),
+      used: Mutex::new(Instant::now()),
       warm_limit,
     });
 
@@ -140,6 +122,10 @@ impl Sandbox {
 
   pub(crate) fn time_limit(&self) -> Duration {
     self.docker.time_limit
+  }
+
+  fn unused(&self) -> Duration {
+    self.used.lock().unwrap().elapsed()
   }
 
   fn warm_count(&self) -> usize {

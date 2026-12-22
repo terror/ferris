@@ -56,6 +56,10 @@ jobs:
       run: shellcheck bin/* sandbox/bin/*
 
   sandbox:
+    permissions:
+      contents: read
+      packages: write
+
     runs-on: ubuntu-latest
 
     timeout-minutes: 30
@@ -85,6 +89,16 @@ jobs:
 
     - name: Test
       run: cargo nextest run --workspace --locked --run-ignored only
+
+    - name: Publish
+      if: github.event_name == 'push'
+      env:
+        IMAGE: ghcr.io/terror/ferris-sandbox:${{ github.sha }}
+        TOKEN: ${{ github.token }}
+      run: |
+        docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        docker tag ferris-sandbox "$IMAGE"
+        docker push "$IMAGE"
 
   test:
     strategy:

@@ -6,7 +6,12 @@ case "$*" in
   'api '*)
     echo '{"data":{"sandboxes":{"edges":[{"node":{"id":"foo","name":"ferris","status":"SLEEPING"}}]}}}'
     ;;
+  "sandbox exec --environment bar --id foo --project baz -- image='ferris-sandbox'"*)
+    touch prepared
+    ;;
   'sandbox exec --environment bar --id foo --project baz -- timeout 3600 docker run '*)
+    test -e prepared
+
     sleep 0.5
 
     echo ready
