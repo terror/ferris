@@ -26,27 +26,46 @@ compile() {
   echo compiled >&2
 }
 
+receive() {
+  IFS= read -r length || exit 0
+
+  head -c "$length" > main.rs
+
+  if [ "$task" = miri ] || grep --extended-regexp --quiet '^\s*#!\[\s*feature\s*\(' main.rs; then
+    toolchain=nightly
+  else
+    toolchain=stable
+  fi
+
+  arguments="/playground/arguments/$toolchain"
+
+  tools="/playground/toolchains/$toolchain"
+}
+
 echo ready
 
 IFS= read -r task
 
-IFS= read -r length
-
-head -c "$length" > main.rs
-
-if [ "$task" = miri ] || grep --extended-regexp --quiet '^\s*#!\[\s*feature\s*\(' main.rs; then
-  toolchain=nightly
-else
-  toolchain=stable
-fi
-
-arguments="/playground/arguments/$toolchain"
-
-tools="/playground/toolchains/$toolchain"
+receive
 
 case "$task" in
   assembly)
     compile rustc -C codegen-units=1 -C debuginfo=0 -C opt-level=3 --emit asm=-
+    ;;
+  check)
+    while :; do
+      timeout --signal KILL 10 "$tools/rustc" \
+        --crate-name playground \
+        --edition 2024 \
+        --emit metadata \
+        --error-format json \
+        "@$arguments" \
+        main.rs < /dev/null 2>&1 || true
+
+      echo checked
+
+      receive
+    done
     ;;
   clippy)
     compile clippy-driver --emit metadata

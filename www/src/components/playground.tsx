@@ -5,14 +5,16 @@ import { Panes } from '@/components/panes';
 import { useShare } from '@/hooks/use-share';
 import { useStore } from '@/hooks/use-store';
 import type { Task } from '@/lib/bindings';
+import type { Checker } from '@/lib/checker';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
 import { isActive } from '@/lib/run-state';
 import type { Runner } from '@/lib/runner';
 import { createSnippet, embedPath, snippetPath } from '@/lib/snippet';
 import { parseLink } from '@/lib/target';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export function Playground({
+  checker,
   draft,
   id,
   onOpen,
@@ -20,6 +22,7 @@ export function Playground({
   original,
   runner,
 }: {
+  checker: Checker;
   draft: string | undefined;
   id: string | undefined;
   onOpen: (path: string) => void;
@@ -28,6 +31,8 @@ export function Playground({
   runner: Runner;
 }) {
   const { diagnostics, source, state } = useStore(runner);
+
+  const { checked } = useStore(checker);
 
   const running = isActive(state);
 
@@ -41,12 +46,15 @@ export function Playground({
 
   const editor = useRef<EditorHandle>(null);
 
+  useEffect(() => checker.stop, [checker]);
+
   const start = (task: Task) => {
     if (task === 'format') {
       runner.format(code, (formatted) => {
         editor.current?.replace(code, formatted);
       });
     } else {
+      checker.skip();
       runner.run(task, code);
     }
   };
@@ -110,6 +118,7 @@ export function Playground({
       <Panes
         first={
           <Editor
+            checked={checked}
             code={code}
             diagnostics={diagnostics}
             onChange={(code) => {
@@ -121,6 +130,8 @@ export function Playground({
               }
 
               setCode(code);
+
+              checker.edit(code);
 
               if (draft !== undefined && code === original) {
                 clearDraft(draft);

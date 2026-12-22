@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) struct Sandbox {
+  checks: Arc<Semaphore>,
   containers: Mutex<VecDeque<Container>>,
   docker: Arc<Docker>,
   is_healthy: AtomicBool,
@@ -16,8 +17,12 @@ impl Sandbox {
 
   const RETRY_INTERVAL: Duration = Duration::from_secs(10);
 
+  pub(crate) fn check_permit(&self) -> Option<OwnedSemaphorePermit> {
+    self.checks.clone().try_acquire_owned().ok()
+  }
+
   pub(crate) async fn container(&self) -> Result<Container> {
-    *self.used.lock().unwrap() = Instant::now();
+    self.touch();
 
     let warm = {
       let mut containers = self.containers.lock().unwrap();
@@ -87,12 +92,14 @@ impl Sandbox {
   }
 
   pub(crate) fn new(
+    check_limit: usize,
     docker: Docker,
     queue_limit: usize,
     run_limit: usize,
     warm_limit: NonZeroUsize,
   ) -> Arc<Self> {
     let sandbox = Arc::new(Self {
+      checks: Arc::new(Semaphore::new(check_limit)),
       containers: Mutex::new(VecDeque::new()),
       docker: Arc::new(docker),
       is_healthy: AtomicBool::new(true),
@@ -142,6 +149,10 @@ impl Sandbox {
 
   pub(crate) fn time_limit(&self) -> Duration {
     self.docker.time_limit
+  }
+
+  pub(crate) fn touch(&self) {
+    *self.used.lock().unwrap() = Instant::now();
   }
 
   fn unused(&self) -> Duration {

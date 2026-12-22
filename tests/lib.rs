@@ -18,6 +18,7 @@ use {
 
 #[cfg(unix)]
 mod backup;
+mod check;
 mod execution;
 #[cfg(unix)]
 mod machine;

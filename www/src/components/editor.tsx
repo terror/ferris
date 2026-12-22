@@ -1,3 +1,4 @@
+import type { Checked } from '@/lib/checker';
 import { type CompilerDiagnostic, showDiagnostics } from '@/lib/diagnostics';
 import { createEditor, replaceCode } from '@/lib/editor';
 import type { EditorView } from '@codemirror/view';
@@ -15,6 +16,7 @@ export interface EditorHandle {
 
 export function Editor({
   autoFocus = true,
+  checked,
   code,
   diagnostics,
   onChange,
@@ -24,6 +26,7 @@ export function Editor({
   source,
 }: {
   autoFocus?: boolean;
+  checked?: Checked;
   code: string;
   diagnostics: CompilerDiagnostic[];
   onChange: (code: string) => void;
@@ -72,6 +75,12 @@ export function Editor({
       showDiagnostics(view.current, source, diagnostics);
     }
   }, [diagnostics, source]);
+
+  useEffect(() => {
+    if (view.current && checked) {
+      showDiagnostics(view.current, checked.source, checked.diagnostics);
+    }
+  }, [checked]);
 
   useImperativeHandle(
     ref,

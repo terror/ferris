@@ -49,6 +49,14 @@ pub(crate) struct Serve {
   )]
   backup_url: Option<String>,
   #[arg(
+    default_value_t = 4,
+    env = "FERRIS_CHECK_LIMIT",
+    help = "Check code as it is typed for at most <COUNT> people at once",
+    long,
+    value_name = "COUNT"
+  )]
+  check_limit: usize,
+  #[arg(
     env = "FERRIS_CLIENT_ADDRESS_HEADER",
     help = "Read client addresses from <HEADER>, which a trusted proxy must set",
     long,
@@ -162,6 +170,20 @@ impl Serve {
       .context(error::ListenerIntoStandard)
   }
 
+  async fn check(
+    clients: ClientsExtension,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(sandbox): SandboxExtension,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+  ) -> Response {
+    let client = clients.get(&headers, peer.ip());
+
+    upgrade
+      .max_message_size(Self::MESSAGE_LIMIT)
+      .on_upgrade(|socket| Checker::new(client, sandbox, socket).run())
+  }
+
   async fn create_snippet(
     clients: ClientsExtension,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -263,6 +285,7 @@ impl Serve {
     snippets: Arc<Snippets>,
   ) -> Router {
     Router::new()
+      .route("/api/check", get(Self::check))
       .route("/api/run", get(Self::execute))
       .route(
         "/api/snippets",
@@ -312,6 +335,7 @@ impl Serve {
     };
 
     Ok(Sandbox::new(
+      self.check_limit,
       Docker {
         host,
         image: self.sandbox_image,
