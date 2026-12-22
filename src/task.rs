@@ -6,7 +6,9 @@ use super::*;
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
 pub(crate) enum Task {
+  Assembly,
   Clippy,
+  Expand,
   Format,
   Run,
   Test,

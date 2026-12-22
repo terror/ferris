@@ -1,4 +1,10 @@
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { ShareState } from '@/hooks/use-share';
 import { useTheme } from '@/hooks/use-theme';
 import type { Task } from '@/lib/runner';
@@ -6,13 +12,16 @@ import { formatShortcut, runShortcut } from '@/lib/shortcuts';
 import { setTheme } from '@/lib/theme';
 import {
   AlignLeftIcon,
+  BinaryIcon,
   CodeXmlIcon,
+  ExpandIcon,
   FlaskConicalIcon,
   type LucideIcon,
   MoonIcon,
   PaperclipIcon,
   PlayIcon,
   RotateCcwIcon,
+  SearchCodeIcon,
   Share2Icon,
   SquareIcon,
   SunIcon,
@@ -25,6 +34,11 @@ const EMBED_LABELS: Record<ShareState, string> = {
   idle: 'Embed',
   shared: 'Couldn’t copy',
 };
+
+const INSPECTIONS: { icon: LucideIcon; label: string; task: Task }[] = [
+  { icon: ExpandIcon, label: 'Expand macros', task: 'expand' },
+  { icon: BinaryIcon, label: 'Show assembly', task: 'assembly' },
+];
 
 const SHARE_LABELS: Record<ShareState, string> = {
   copied: 'Link copied',
@@ -151,6 +165,34 @@ export function Header({
           title={title}
         />
       ))}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              disabled={running}
+              title='See what the compiler produces'
+              variant='ghost'
+            />
+          }
+        >
+          <SearchCodeIcon strokeWidth={1.75} />
+          <span className='max-sm:sr-only'>Inspect</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end' className='w-44'>
+          {INSPECTIONS.map(({ icon: Icon, label, task }) => (
+            <DropdownMenuItem
+              className='pointer-coarse:min-h-11'
+              key={task}
+              onClick={() => {
+                onStart(task);
+              }}
+            >
+              <Icon strokeWidth={1.75} />
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Tool
         disabled={running}
         icon={Share2Icon}

@@ -2,7 +2,9 @@ import type { Runner, Task } from '@/lib/runner';
 import { runShortcut } from '@/lib/shortcuts';
 
 const FAILURES: Record<Exclude<Task, 'run'>, string> = {
+  assembly: 'Assembly failed',
   clippy: 'Clippy failed',
+  expand: 'Expansion failed',
   format: 'Formatting failed',
   test: 'Tests failed',
 };
@@ -18,7 +20,9 @@ const OUTCOMES = {
 };
 
 const PROGRESS: Record<Task, string> = {
+  assembly: 'Assembling…',
   clippy: 'Checking…',
+  expand: 'Expanding…',
   format: 'Formatting…',
   run: 'Running…',
   test: 'Testing…',
@@ -27,7 +31,9 @@ const PROGRESS: Record<Task, string> = {
 const SIGKILL = 137;
 
 const SUCCESSES: Record<Task, string> = {
+  assembly: 'Assembled',
   clippy: 'Clippy finished',
+  expand: 'Expanded',
   format: 'Formatted',
   run: 'Finished',
   test: 'Tests passed',

@@ -165,5 +165,37 @@ fn tasks() {
     b"fn main() {}\n",
   );
 
+  assert_eq!(
+    case(
+      "expand",
+      "macro_rules! foo { () => { fn main() {} } } foo!();",
+      true,
+      &[],
+      0
+    )
+    .stdout,
+    b"#![feature(prelude_import)]\n\
+      extern crate std;\n\
+      #[prelude_import]\n\
+      use std::prelude::rust_2024::*;\n\
+      macro_rules! foo {\n    () => {\n        fn main() {}\n    };\n}\n\
+      fn main() {}\n",
+  );
+
+  assert!(
+    String::from_utf8(
+      case(
+        "assembly",
+        "#[unsafe(no_mangle)] pub fn foo() -> u32 { 1 } fn main() {}",
+        true,
+        &[],
+        0
+      )
+      .stdout
+    )
+    .unwrap()
+    .contains("\nfoo:\n")
+  );
+
   assert_ne!(case("format", "fn main(", true, &[], 1).stderr, b"");
 }

@@ -35,8 +35,16 @@ IFS= read -r length
 head -c "$length" > main.rs
 
 case "$task" in
+  assembly)
+    compile rustc -C codegen-units=1 -C debuginfo=0 -C opt-level=3 --emit asm=-
+    ;;
   clippy)
     compile clippy-driver --emit metadata
+    ;;
+  expand)
+    export RUSTC_BOOTSTRAP=1
+    compile rustc -o expanded.rs -Z unpretty=expanded
+    limit /playground/toolchain/rustfmt --color never --edition 2024 --emit stdout < expanded.rs
     ;;
   format)
     echo compiled >&2
