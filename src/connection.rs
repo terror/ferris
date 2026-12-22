@@ -7,7 +7,7 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-  const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+  const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
   async fn execute(
     &mut self,
@@ -144,10 +144,11 @@ impl Connection {
     if let Some(completion) = completion {
       let message = serde_json::to_string(&completion).unwrap();
 
-      timeout(
-        Self::SEND_TIMEOUT,
-        self.socket.send(Message::Text(message.into())),
-      )
+      timeout(Self::CLOSE_TIMEOUT, async {
+        self.socket.send(Message::Text(message.into())).await.ok();
+
+        while let Some(Ok(_)) = self.socket.recv().await {}
+      })
       .await
       .ok();
     }
