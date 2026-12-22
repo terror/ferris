@@ -10,6 +10,7 @@ pub(crate) enum Task {
   Clippy,
   Expand,
   Format,
+  Miri,
   Run,
   Test,
 }

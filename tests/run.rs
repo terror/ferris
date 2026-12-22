@@ -176,6 +176,30 @@ fn tasks() {
 
   case("run", "fn main() { foo }", false, &["E0425"], 1);
 
+  let join = "fn main() { println!(\"{}\", itertools::join([1, 2], \" \")); }";
+
+  assert_eq!(
+    case(
+      "run",
+      &format!("#![feature(test)] {join}"),
+      true,
+      &["unused_features"],
+      0
+    )
+    .stdout,
+    b"1 2\n",
+  );
+
+  assert_eq!(case("miri", join, true, &[], 0).stdout, b"1 2\n");
+
+  case(
+    "miri",
+    "fn main() { unsafe { std::ptr::null::<u8>().read_volatile(); } }",
+    true,
+    &[],
+    1,
+  );
+
   case("test", "#[test] fn foo() {}", true, &[], 0);
   case("test", "#[test] fn foo() { panic!() }", true, &[], 101);
 

@@ -18,7 +18,14 @@ export type Outcome =
         | 'timeout';
     };
 
-export type Task = 'assembly' | 'clippy' | 'expand' | 'format' | 'run' | 'test';
+export type Task =
+  | 'assembly'
+  | 'clippy'
+  | 'expand'
+  | 'format'
+  | 'miri'
+  | 'run'
+  | 'test';
 
 type Stream = (typeof STREAMS)[number] | 'stdin';
 

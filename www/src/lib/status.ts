@@ -6,6 +6,7 @@ const FAILURES: Record<Exclude<Task, 'run'>, string> = {
   clippy: 'Clippy failed',
   expand: 'Expansion failed',
   format: 'Formatting failed',
+  miri: 'Miri found a problem',
   test: 'Tests failed',
 };
 
@@ -30,6 +31,7 @@ const PROGRESS: Record<Task, string> = {
   clippy: 'Checking…',
   expand: 'Expanding…',
   format: 'Formatting…',
+  miri: 'Running with Miri…',
   run: 'Running…',
   test: 'Testing…',
 };
@@ -41,6 +43,7 @@ const SUCCESSES: Record<Task, string> = {
   clippy: 'Clippy finished',
   expand: 'Expanded',
   format: 'Formatted',
+  miri: 'Miri finished',
   run: 'Finished',
   test: 'Tests passed',
 };

@@ -13,14 +13,14 @@ compile() {
 
   shift
 
-  limit "/playground/toolchain/$compiler" \
+  limit "$tools/$compiler" \
     --crate-name playground \
     --edition 2024 \
     --error-format json \
     --json diagnostic-rendered-ansi \
     -C debuginfo=line-tables-only \
     "$@" \
-    @/playground/arguments \
+    "@$arguments" \
     main.rs < /dev/null
 
   echo compiled >&2
@@ -34,6 +34,16 @@ IFS= read -r length
 
 head -c "$length" > main.rs
 
+if [ "$task" = miri ] || grep --extended-regexp --quiet '^\s*#!\[\s*feature\s*\(' main.rs; then
+  toolchain=nightly
+else
+  toolchain=stable
+fi
+
+arguments="/playground/arguments/$toolchain"
+
+tools="/playground/toolchains/$toolchain"
+
 case "$task" in
   assembly)
     compile rustc -C codegen-units=1 -C debuginfo=0 -C opt-level=3 --emit asm=-
@@ -44,11 +54,25 @@ case "$task" in
   expand)
     export RUSTC_BOOTSTRAP=1
     compile rustc -o expanded.rs -Z unpretty=expanded
-    limit /playground/toolchain/rustfmt --color never --edition 2024 --emit stdout < expanded.rs
+    limit "$tools/rustfmt" --color never --edition 2024 --emit stdout < expanded.rs
     ;;
   format)
     echo compiled >&2
-    limit /playground/toolchain/rustfmt --color always --edition 2024 < main.rs
+    limit "$tools/rustfmt" --color always --edition 2024 < main.rs
+    ;;
+  miri)
+    arguments=/playground/arguments/miri
+    export MIRI_BE_RUSTC=target
+    compile miri --emit metadata --sysroot /playground/sysroot
+    unset MIRI_BE_RUSTC
+    limit "$tools/miri" \
+      --cap-lints allow \
+      --color always \
+      --crate-name playground \
+      --edition 2024 \
+      --sysroot /playground/sysroot \
+      "@$arguments" \
+      main.rs
     ;;
   run)
     compile rustc -o main

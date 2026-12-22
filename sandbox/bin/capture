@@ -2,6 +2,8 @@
 
 set -eu
 
+output="/tmp/arguments.$$"
+
 previous=
 
 for argument; do
@@ -10,10 +12,10 @@ for argument; do
   esac
 
   previous="$argument"
-done > /tmp/arguments
+done > "$output"
 
-if [ -s /tmp/arguments ]; then
-  mv /tmp/arguments /playground/arguments
+if [ -s "$output" ]; then
+  mv "$output" "$ARGUMENTS"
 fi
 
 exec "$@"

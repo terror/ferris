@@ -26,7 +26,7 @@ export function Output({
   const { pending, running, segments, task } = snapshot;
 
   const interactive =
-    running && !pending && (task === 'run' || task === 'test');
+    running && !pending && ['miri', 'run', 'test'].includes(task);
 
   const [line, setLine] = useState('');
 

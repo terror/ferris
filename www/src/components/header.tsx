@@ -13,6 +13,7 @@ import { setTheme } from '@/lib/theme';
 import {
   AlignLeftIcon,
   BinaryIcon,
+  BugIcon,
   CodeXmlIcon,
   ExpandIcon,
   FlaskConicalIcon,
@@ -38,6 +39,7 @@ const EMBED_LABELS: Record<ShareState, string> = {
 const INSPECTIONS: { icon: LucideIcon; label: string; task: Task }[] = [
   { icon: ExpandIcon, label: 'Expand macros', task: 'expand' },
   { icon: BinaryIcon, label: 'Show assembly', task: 'assembly' },
+  { icon: BugIcon, label: 'Run with Miri', task: 'miri' },
 ];
 
 const SHARE_LABELS: Record<ShareState, string> = {
@@ -170,7 +172,7 @@ export function Header({
           render={
             <Button
               disabled={running}
-              title='See what the compiler produces'
+              title='Look closer at your program'
               variant='ghost'
             />
           }
