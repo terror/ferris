@@ -25,5 +25,5 @@ jobs:
 
     - name: Run a Program
       env:
-        FERRIS_URL: https://ferris-production.up.railway.app
+        FERRIS_URL: https://ferris.run
       run: bun .github/scripts/monitor.ts
