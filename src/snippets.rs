@@ -3,7 +3,7 @@ use super::*;
 const SNIPPETS: TableDefinition<&str, &[u8]> = TableDefinition::new("snippets");
 
 pub(crate) struct Snippets {
-  database: Database,
+  database: Arc<Database>,
   limit: u64,
   size: AtomicU64,
 }
@@ -61,12 +61,8 @@ impl Snippets {
     Ok(size)
   }
 
-  pub(crate) fn open(path: &Utf8Path, limit: u64) -> Result<Self> {
-    let database =
-      Database::create(path).context(error::DatabaseOpen { path })?;
-
-    let size =
-      Self::measure(&database).context(error::DatabaseInitialize { path })?;
+  pub(crate) fn new(database: Arc<Database>, limit: u64) -> ServerResult<Self> {
+    let size = Self::measure(&database)?;
 
     Ok(Self {
       database,

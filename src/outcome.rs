@@ -5,6 +5,7 @@ use super::*;
 pub(crate) enum Outcome {
   Busy,
   Error,
+  Exhausted,
   Exit { code: i32 },
   OutputLimit,
   RateLimited,

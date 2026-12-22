@@ -2,6 +2,7 @@ use super::*;
 
 pub(crate) struct Container {
   child: Child,
+  docker: Arc<Docker>,
   events: VecDeque<Event>,
   name: String,
   parser: StderrParser,
@@ -15,7 +16,7 @@ impl Container {
 
   const READ_SIZE: usize = 8 * 1024;
 
-  const START_TIMEOUT: Duration = Duration::from_secs(30);
+  const START_TIMEOUT: Duration = Duration::from_mins(1);
 
   const STDIN_CAPACITY: usize = 256;
 
@@ -32,16 +33,20 @@ impl Container {
       return;
     }
 
-    if let Err(error) = Command::new("docker")
-      .args(["kill", &self.name])
-      .output()
-      .await
-    {
-      tracing::error!("failed to kill container `{}`: {error}", self.name);
+    if let Err(error) = self.docker.kill(&self.name).await {
+      tracing::error!(
+        "failed to kill container `{}`: {}",
+        self.name,
+        error.chain(),
+      );
     }
   }
 
-  pub(crate) async fn new(mut child: Child, name: String) -> Result<Self> {
+  pub(crate) async fn new(
+    mut child: Child,
+    docker: Arc<Docker>,
+    name: String,
+  ) -> Result<Self> {
     let mut stdin = child.stdin.take().unwrap();
 
     let mut stdout = child.stdout.take().unwrap();
@@ -82,6 +87,7 @@ impl Container {
     Ok(Self {
       stderr: child.stderr.take(),
       child,
+      docker,
       events: VecDeque::new(),
       name,
       parser: StderrParser::default(),

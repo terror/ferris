@@ -1,0 +1,16 @@
+#!/bin/sh
+
+set -eu
+
+case "$*" in
+  'api '*)
+    echo '{"data":{"sandboxes":{"edges":[{"node":{"id":"foo","name":"ferris","status":"SLEEPING"}}]}}}'
+    ;;
+  'sandbox exec --environment bar --id foo --project baz -- timeout 3600 docker run '*)
+    echo ready
+
+    IFS= read -r task
+
+    echo "$task"
+    ;;
+esac

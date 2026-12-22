@@ -13,6 +13,7 @@ const OUTCOMES = {
   busy: 'The server is busy, try again in a moment',
   disconnected: 'Lost connection to the server',
   error: 'The sandbox is unavailable',
+  exhausted: 'Ferris has used up its running time for this month',
   'output-limit': 'Stopped after too much output',
   'rate-limited': 'Too many runs, try again in a moment',
   stopped: 'Stopped',
@@ -44,8 +45,13 @@ export function describe({
   duration,
   outcome,
   running,
+  starting,
   task,
 }: ReturnType<Runner['getSnapshot']>): string {
+  if (starting) {
+    return 'Starting up, this can take a few seconds…';
+  }
+
   if (running) {
     return compiled || task === 'clippy' || task === 'format'
       ? PROGRESS[task]

@@ -63,6 +63,18 @@ impl Server {
     Self::spawn(Self::command(arguments).env("PATH", ""))
   }
 
+  #[cfg(unix)]
+  pub(crate) fn with_railway(arguments: &[&str]) -> Self {
+    Self::spawn(
+      Self::command(arguments)
+        .args(["--railway-environment", "bar", "--railway-project", "baz"])
+        .env(
+          "PATH",
+          concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin:/bin:/usr/bin"),
+        ),
+    )
+  }
+
   pub(crate) fn with_sandbox(arguments: &[&str]) -> Self {
     Self::spawn(&mut Self::command(arguments))
   }

@@ -5,6 +5,7 @@ pub(crate) struct Execution {
   pub(crate) diagnostics: Vec<Value>,
   pub(crate) id: Value,
   pub(crate) outcome: Value,
+  pub(crate) starting: bool,
   pub(crate) stderr: Vec<u8>,
   pub(crate) stdout: Vec<u8>,
 }
@@ -41,6 +42,7 @@ impl Execution {
       diagnostics: Vec::new(),
       id: Value::Null,
       outcome: Value::Null,
+      starting: false,
       stderr: Vec::new(),
       stdout: Vec::new(),
     };
@@ -60,7 +62,9 @@ impl Execution {
 
           if message == json!({ "kind": "compiled" }) {
             execution.compiled = true;
-          } else {
+          } else if message == json!({ "kind": "starting" }) {
+            execution.starting = true;
+          } else if message != json!({ "kind": "started" }) {
             execution.id = message
               .as_object_mut()
               .unwrap()

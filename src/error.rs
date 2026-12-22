@@ -53,6 +53,28 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: io::Error,
   },
+  #[snafu(display("machine did not start in time"))]
+  MachineStart { backtrace: Option<Backtrace> },
+  #[snafu(display("failed to read machine usage"))]
+  MachineUsage {
+    backtrace: Option<Backtrace>,
+    source: ServerError,
+  },
+  #[snafu(display("Railway API request failed: {message}"))]
+  RailwayApi {
+    backtrace: Option<Backtrace>,
+    message: String,
+  },
+  #[snafu(display("failed to parse Railway API response"))]
+  RailwayResponse {
+    backtrace: Option<Backtrace>,
+    source: serde_json::Error,
+  },
+  #[snafu(display("failed to run `railway`"))]
+  RailwaySpawn {
+    backtrace: Option<Backtrace>,
+    source: io::Error,
+  },
   #[snafu(display("failed to start async runtime"))]
   Runtime {
     backtrace: Option<Backtrace>,

@@ -37,7 +37,21 @@ impl Connection {
       return rejected(Outcome::Busy);
     };
 
+    if sandbox.is_exhausted()? {
+      return rejected(Outcome::Exhausted);
+    }
+
+    let ready = sandbox.is_ready();
+
+    if !ready {
+      self.notify(r#"{"kind":"starting"}"#).await;
+    }
+
     let mut container = sandbox.container().await?;
+
+    if !ready {
+      self.notify(r#"{"kind":"started"}"#).await;
+    }
 
     let mut recorder = Recorder::new(task);
 
@@ -73,6 +87,10 @@ impl Connection {
       sandbox,
       socket,
     }
+  }
+
+  async fn notify(&mut self, message: &'static str) {
+    self.socket.send(Message::Text(message.into())).await.ok();
   }
 
   async fn receive(&mut self) -> Option<ClientMessage> {

@@ -1,40 +1,118 @@
 use super::*;
 
 pub(crate) struct Sandbox {
+  containers: Mutex<VecDeque<Container>>,
   docker: Arc<Docker>,
+  notify: Notify,
   permits: Semaphore,
-  warm: Mutex<mpsc::Receiver<Option<Container>>>,
+  used: Mutex<Option<Instant>>,
+  warm_limit: NonZeroUsize,
 }
 
 impl Sandbox {
+  const INTERVAL: Duration = Duration::from_secs(1);
+
+  const RETRY_INTERVAL: Duration = Duration::from_secs(10);
+
   pub(crate) async fn container(&self) -> Result<Container> {
-    let warm = self.warm.lock().unwrap().try_recv().ok().flatten();
+    *self.used.lock().unwrap() = Some(Instant::now());
 
-    if let Some(mut container) = warm
-      && container.is_running()
-    {
-      return Ok(container);
+    let warm = {
+      let mut containers = self.containers.lock().unwrap();
+
+      iter::from_fn(|| containers.pop_front())
+        .find_map(|mut container| container.is_running().then_some(container))
+    };
+
+    let container = match warm {
+      Some(container) => Ok(container),
+      None => self.docker.start().await,
+    };
+
+    self.notify.notify_one();
+
+    container
+  }
+
+  pub(crate) fn is_exhausted(&self) -> Result<bool> {
+    self.docker.machine.as_ref().map_or(Ok(false), |machine| {
+      machine.usage.is_exhausted().context(error::MachineUsage)
+    })
+  }
+
+  pub(crate) fn is_ready(&self) -> bool {
+    self.docker.machine.is_none() || !self.containers.lock().unwrap().is_empty()
+  }
+
+  fn is_used_within(&self, limit: Duration) -> bool {
+    self
+      .used
+      .lock()
+      .unwrap()
+      .is_some_and(|used| used.elapsed() < limit)
+  }
+
+  async fn maintain(self: Arc<Self>) {
+    loop {
+      let interval = if self.docker.machine.is_some()
+        && !self.is_used_within(Machine::IDLE_LIMIT)
+      {
+        self.containers.lock().unwrap().clear();
+        Self::INTERVAL
+      } else if self.warm_count() < self.warm_limit.get() {
+        match self.docker.start().await {
+          Ok(container) => {
+            self.containers.lock().unwrap().push_back(container);
+            continue;
+          }
+          Err(error) => {
+            tracing::error!("{}", error.chain());
+            Self::RETRY_INTERVAL
+          }
+        }
+      } else {
+        Self::INTERVAL
+      };
+
+      timeout(interval, self.notify.notified()).await.ok();
     }
+  }
 
-    self.docker.start().await
+  async fn meter(self: Arc<Self>) {
+    let Some(machine) = &self.docker.machine else {
+      return;
+    };
+
+    loop {
+      sleep(Usage::INTERVAL).await;
+
+      if self.is_used_within(Machine::IDLE_LIMIT + Machine::SLEEP_LIMIT)
+        && let Err(error) = machine.usage.record()
+      {
+        tracing::error!("{}", error.chain());
+      }
+    }
   }
 
   pub(crate) fn new(
     docker: Docker,
     run_limit: usize,
     warm_limit: NonZeroUsize,
-  ) -> Self {
-    let docker = Arc::new(docker);
-
-    let (sender, receiver) = mpsc::channel(warm_limit.get());
-
-    tokio::spawn(Self::warm(docker.clone(), sender));
-
-    Self {
-      docker,
+  ) -> Arc<Self> {
+    let sandbox = Arc::new(Self {
+      containers: Mutex::new(VecDeque::new()),
+      docker: Arc::new(docker),
+      notify: Notify::new(),
       permits: Semaphore::new(run_limit),
-      warm: Mutex::new(receiver),
-    }
+      used: Mutex::new(None),
+      warm_limit,
+    });
+
+    tokio::spawn(sandbox.clone().maintain());
+
+    tokio::spawn(sandbox.clone().meter());
+
+    sandbox
   }
 
   pub(crate) fn permit(&self) -> Option<SemaphorePermit<'_>> {
@@ -45,15 +123,11 @@ impl Sandbox {
     self.docker.time_limit
   }
 
-  async fn warm(docker: Arc<Docker>, sender: mpsc::Sender<Option<Container>>) {
-    while let Ok(permit) = sender.reserve().await {
-      permit.send(match docker.start().await {
-        Ok(container) => Some(container),
-        Err(error) => {
-          tracing::error!("{}", error.chain());
-          None
-        }
-      });
-    }
+  fn warm_count(&self) -> usize {
+    let mut containers = self.containers.lock().unwrap();
+
+    containers.retain_mut(Container::is_running);
+
+    containers.len()
   }
 }

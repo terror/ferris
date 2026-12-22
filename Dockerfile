@@ -13,13 +13,27 @@ COPY . .
 COPY --from=web /app/dist www/dist
 RUN cargo build --release --locked
 
+FROM debian:trixie-slim AS railway
+
+ADD --checksum=sha256:eac856867cad046f08f02bf6e5ae009cd483fd0fd36a68033d0ec05de97403d9 \
+  https://github.com/railwayapp/cli/releases/download/v5.91.2/railway-v5.91.2-x86_64-unknown-linux-musl.tar.gz \
+  /railway.tar.gz
+RUN tar --extract --file /railway.tar.gz --directory /usr/local/bin railway
+
 FROM debian:trixie-slim
+
+RUN apt-get update \
+  && apt-get install --no-install-recommends --yes ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /data
 
+COPY --from=railway /usr/local/bin/railway /usr/local/bin/railway
 COPY --from=server /app/target/release/ferris /usr/local/bin/ferris
 
 ENV FERRIS_ADDRESS=0.0.0.0
+ENV RAILWAY_NO_AUTO_UPDATE=1
+ENV RAILWAY_NO_TELEMETRY=1
 
 EXPOSE 8080
 

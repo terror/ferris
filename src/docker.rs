@@ -2,6 +2,7 @@ use super::*;
 
 pub(crate) struct Docker {
   pub(crate) image: String,
+  pub(crate) machine: Option<Machine>,
   pub(crate) runtime: Option<String>,
   pub(crate) time_limit: Duration,
 }
@@ -27,13 +28,32 @@ impl Docker {
 
   const GRACE: Duration = Duration::from_secs(5);
 
-  pub(crate) async fn start(&self) -> Result<Container> {
+  async fn command(&self) -> Result<Command> {
+    match &self.machine {
+      Some(machine) => machine.command().await,
+      None => Ok(Command::new("docker")),
+    }
+  }
+
+  pub(crate) async fn kill(&self, name: &str) -> Result {
+    self
+      .command()
+      .await?
+      .args(["kill", name])
+      .output()
+      .await
+      .context(error::DockerSpawn)?;
+
+    Ok(())
+  }
+
+  async fn run(self: &Arc<Self>) -> Result<Container> {
     let name = format!(
       "ferris-{}",
       Alphanumeric.sample_string(&mut rand::rng(), 16),
     );
 
-    let mut command = Command::new("docker");
+    let mut command = self.command().await?;
 
     command.args(Self::ARGUMENTS).args(["--name", &name]);
 
@@ -50,6 +70,22 @@ impl Docker {
       .spawn()
       .context(error::DockerSpawn)?;
 
-    Container::new(child, name).await
+    Container::new(child, self.clone(), name).await
+  }
+
+  pub(crate) async fn start(self: &Arc<Self>) -> Result<Container> {
+    let result = self.run().await;
+
+    if let Err(error) = &result
+      && let Some(machine) = &self.machine
+    {
+      tracing::warn!("{}", error.chain());
+
+      machine.forget().await;
+
+      return self.run().await;
+    }
+
+    result
   }
 }

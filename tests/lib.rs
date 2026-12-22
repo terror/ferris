@@ -14,6 +14,8 @@ use {
 use std::process::ExitStatus;
 
 mod execution;
+#[cfg(unix)]
+mod machine;
 mod run;
 mod serve;
 mod server;

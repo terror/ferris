@@ -11,6 +11,7 @@ export type Outcome =
         | 'busy'
         | 'disconnected'
         | 'error'
+        | 'exhausted'
         | 'output-limit'
         | 'rate-limited'
         | 'stopped'
@@ -42,6 +43,7 @@ interface Snapshot {
   running: boolean;
   segments: Segment[];
   source: string;
+  starting: boolean;
   task: Task;
 }
 
@@ -53,6 +55,7 @@ const IDLE: Snapshot = {
   running: false,
   segments: [],
   source: '',
+  starting: false,
   task: 'run',
 };
 
@@ -126,6 +129,7 @@ export class Runner extends Store<Snapshot> {
       duration: performance.now() - this.started,
       outcome,
       running: false,
+      starting: false,
     });
   }
 
@@ -283,10 +287,18 @@ export class Runner extends Store<Snapshot> {
 
         const message = JSON.parse(data) as
           | (Outcome & { execution: string | null })
-          | { kind: 'compiled' };
+          | { kind: 'compiled' }
+          | { kind: 'started' }
+          | { kind: 'starting' };
 
         if (message.kind === 'compiled') {
           this.update({ compiled: true });
+          return;
+        }
+
+        if (message.kind === 'started' || message.kind === 'starting') {
+          this.started = performance.now();
+          this.update({ starting: message.kind === 'starting' });
           return;
         }
 

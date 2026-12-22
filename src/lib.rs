@@ -4,11 +4,11 @@ use {
     clients::Clients, completion::Completion, connection::Connection,
     container::Container, docker::Docker, error::Error, error_ext::ErrorExt,
     event::Event, execution::Execution, executions::Executions,
-    outcome::Outcome, output::Output, recorder::Recorder, sandbox::Sandbox,
-    server_error::ServerError, snippet::Snippet,
+    machine::Machine, outcome::Outcome, output::Output, recorder::Recorder,
+    sandbox::Sandbox, server_error::ServerError, snippet::Snippet,
     snippet_request::SnippetRequest, snippets::Snippets,
     stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
-    task::Task, throttle::Throttle,
+    task::Task, throttle::Throttle, usage::Usage,
   },
   axum::{
     Extension,
@@ -16,11 +16,13 @@ use {
     http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
   },
-  camino::{Utf8Path, Utf8PathBuf},
+  camino::Utf8PathBuf,
   clap::{Parser, ValueHint},
+  jiff::Timestamp,
   rand::distr::{Alphanumeric, SampleString},
   redb::{Database, ReadableDatabase, ReadableTable, TableDefinition},
   serde::{Deserialize, Serialize},
+  serde_json::{Value, json},
   serde_with::{base64::Base64, serde_as},
   snafu::{ErrorCompat, OptionExt, ResultExt, Snafu, ensure},
   std::{
@@ -44,10 +46,10 @@ use {
     process::{Child, ChildStderr, ChildStdout, Command},
     select,
     sync::{
-      Semaphore, SemaphorePermit,
+      Notify, Semaphore, SemaphorePermit,
       mpsc::{self, error::TrySendError},
     },
-    time::timeout,
+    time::{sleep, timeout},
   },
   tracing_subscriber::EnvFilter,
 };
@@ -65,6 +67,7 @@ mod error_ext;
 mod event;
 mod execution;
 mod executions;
+mod machine;
 mod outcome;
 mod output;
 mod recorder;
@@ -78,6 +81,7 @@ mod stream;
 mod subcommand;
 mod task;
 mod throttle;
+mod usage;
 
 type Result<T = (), E = Error> = std::result::Result<T, E>;
 type ServerResult<T = ()> = Result<T, ServerError>;

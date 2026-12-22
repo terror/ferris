@@ -46,8 +46,31 @@ pub(crate) struct Serve {
     value_hint = ValueHint::FilePath
   )]
   database: Utf8PathBuf,
+  #[arg(
+    default_value_t = 100,
+    env = "FERRIS_MACHINE_LIMIT",
+    help = "Stop runs once the Railway machine has been awake for <HOURS> in a month",
+    long,
+    value_name = "HOURS"
+  )]
+  machine_limit: u32,
   #[arg(default_value_t = 8080, env = "PORT", help = "Listen on <PORT>", long)]
   port: u16,
+  #[arg(
+    env = "FERRIS_RAILWAY_ENVIRONMENT",
+    help = "Run containers on a Railway machine in environment <ID>",
+    long,
+    requires = "railway_project",
+    value_name = "ID"
+  )]
+  railway_environment: Option<String>,
+  #[arg(
+    env = "RAILWAY_PROJECT_ID",
+    help = "Use Railway project <ID>",
+    long,
+    value_name = "ID"
+  )]
+  railway_project: Option<String>,
   #[arg(
     default_value_t = 4,
     env = "FERRIS_RUN_LIMIT",
@@ -172,7 +195,11 @@ impl Serve {
     response
   }
 
-  fn router(clients: Clients, sandbox: Sandbox, snippets: Snippets) -> Router {
+  fn router(
+    clients: Clients,
+    sandbox: Arc<Sandbox>,
+    snippets: Snippets,
+  ) -> Router {
     Router::new()
       .route("/api/run", get(Self::execute))
       .route(
@@ -188,7 +215,7 @@ impl Serve {
       .layer(middleware::from_fn(Self::log_layer))
       .layer(Extension(Arc::new(clients)))
       .layer(Extension(Arc::new(Executions::default())))
-      .layer(Extension(Arc::new(sandbox)))
+      .layer(Extension(sandbox))
       .layer(Extension(Arc::new(snippets)))
       .layer(CompressionLayer::new())
       .layer(SetResponseHeaderLayer::overriding(
@@ -233,10 +260,29 @@ impl Serve {
       .into_std()
       .context(error::ListenerIntoStandard)?;
 
-    let snippets = Snippets::open(
-      &self.database,
+    let path = &self.database;
+
+    let database =
+      Arc::new(Database::create(path).context(error::DatabaseOpen { path })?);
+
+    let snippets = Snippets::new(
+      database.clone(),
       u64::from(self.storage_limit) * 1024 * 1024,
-    )?;
+    )
+    .context(error::DatabaseInitialize { path })?;
+
+    let machine = self
+      .railway_environment
+      .zip(self.railway_project)
+      .map(|(environment, project)| {
+        Ok(Machine::new(
+          environment,
+          project,
+          Usage::new(database, u64::from(self.machine_limit) * 60)?,
+        ))
+      })
+      .transpose()
+      .context(error::DatabaseInitialize { path })?;
 
     println!(
       "listening on http://{}",
@@ -246,6 +292,7 @@ impl Serve {
     let sandbox = Sandbox::new(
       Docker {
         image: self.sandbox_image,
+        machine,
         runtime: self.sandbox_runtime,
         time_limit: Duration::from_secs(self.time_limit.into()),
       },
