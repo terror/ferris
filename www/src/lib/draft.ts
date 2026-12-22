@@ -1,18 +1,24 @@
-import { readStorage, writeStorage } from '@/lib/storage';
+import { readStorage, removeStorage, writeStorage } from '@/lib/storage';
 
 const DEFAULT = `fn main() {
     println!("Hello, world!");
 }
 `;
 
-const STORAGE_KEY = 'draft';
-
-export function loadDraft(): string {
-  const draft = readStorage(STORAGE_KEY);
-
-  return typeof draft === 'string' ? draft : DEFAULT;
+function storageKey(id: string | undefined): string {
+  return id === undefined ? 'draft' : `draft-${id}`;
 }
 
-export function saveDraft(draft: string): void {
-  writeStorage(STORAGE_KEY, draft);
+export function clearDraft(id: string): void {
+  removeStorage(storageKey(id));
+}
+
+export function loadDraft(id?: string, original = DEFAULT): string {
+  const draft = readStorage(storageKey(id));
+
+  return typeof draft === 'string' ? draft : original;
+}
+
+export function saveDraft(id: string | undefined, draft: string): void {
+  writeStorage(storageKey(id), draft);
 }

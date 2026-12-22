@@ -26,6 +26,18 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: io::Error,
   },
+  #[snafu(display("failed to initialize database at `{path}`"))]
+  DatabaseInitialize {
+    backtrace: Option<Backtrace>,
+    path: Utf8PathBuf,
+    source: ServerError,
+  },
+  #[snafu(display("failed to open database at `{path}`"))]
+  DatabaseOpen {
+    backtrace: Option<Backtrace>,
+    path: Utf8PathBuf,
+    source: redb::DatabaseError,
+  },
   #[snafu(display("failed to run `docker`"))]
   DockerSpawn {
     backtrace: Option<Backtrace>,
@@ -56,14 +68,4 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: ctrlc::Error,
   },
-}
-
-impl Error {
-  pub(crate) fn chain(&self) -> String {
-    self
-      .iter_chain()
-      .map(ToString::to_string)
-      .collect::<Vec<String>>()
-      .join(": ")
-  }
 }

@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) struct Server {
+  _directory: TempDir,
   address: String,
   child: Child,
 }
@@ -27,7 +28,9 @@ impl Server {
   }
 
   fn spawn(command: &mut Command) -> Self {
-    let mut child = command.spawn().unwrap();
+    let directory = TempDir::new().unwrap();
+
+    let mut child = command.current_dir(directory.path()).spawn().unwrap();
 
     let line = BufReader::new(child.stdout.take().unwrap())
       .lines()
@@ -38,6 +41,7 @@ impl Server {
     let address = line.strip_prefix("listening on http://").unwrap();
 
     Self {
+      _directory: directory,
       address: address.into(),
       child,
     }

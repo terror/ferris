@@ -6,6 +6,7 @@ use {
     net::TcpListener,
     process::{Child, Command, Stdio},
   },
+  tempfile::TempDir,
   tungstenite::Message,
 };
 
@@ -16,3 +17,4 @@ mod execution;
 mod run;
 mod serve;
 mod server;
+mod snippets;

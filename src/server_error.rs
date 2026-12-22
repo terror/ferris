@@ -5,15 +5,31 @@ use super::*;
 pub(crate) enum ServerError {
   #[snafu(display("asset `{path}` not found"))]
   AssetNotFound { path: String },
+  #[snafu(context(false), display("failed to commit database transaction"))]
+  DatabaseCommit { source: redb::CommitError },
+  #[snafu(context(false), display("database storage error"))]
+  DatabaseStorage { source: redb::StorageError },
+  #[snafu(context(false), display("failed to open database table"))]
+  DatabaseTable { source: redb::TableError },
+  #[snafu(context(false), display("failed to begin database transaction"))]
+  DatabaseTransaction { source: redb::TransactionError },
   #[snafu(display("frontend not built"))]
   FrontendMissing,
+  #[snafu(display("snippet `{id}` not found"))]
+  SnippetNotFound { id: String },
 }
 
 impl ServerError {
   fn status_code(&self) -> StatusCode {
     match self {
-      Self::AssetNotFound { .. } => StatusCode::NOT_FOUND,
-      Self::FrontendMissing => StatusCode::INTERNAL_SERVER_ERROR,
+      Self::AssetNotFound { .. } | Self::SnippetNotFound { .. } => {
+        StatusCode::NOT_FOUND
+      }
+      Self::DatabaseCommit { .. }
+      | Self::DatabaseStorage { .. }
+      | Self::DatabaseTable { .. }
+      | Self::DatabaseTransaction { .. }
+      | Self::FrontendMissing => StatusCode::INTERNAL_SERVER_ERROR,
     }
   }
 }

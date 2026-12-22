@@ -2,9 +2,10 @@ use {
   self::{
     arguments::Arguments, client_message::ClientMessage,
     connection::Connection, container::Container, docker::Docker, error::Error,
-    event::Event, outcome::Outcome, sandbox::Sandbox,
-    server_error::ServerError, stderr_parser::StderrParser,
-    subcommand::Subcommand, task::Task,
+    error_ext::ErrorExt, event::Event, execution::Execution, outcome::Outcome,
+    output::Output, sandbox::Sandbox, server_error::ServerError,
+    snippet::Snippet, snippets::Snippets, stderr_parser::StderrParser,
+    stream::Stream, subcommand::Subcommand, task::Task,
   },
   axum::{
     Extension,
@@ -12,15 +13,17 @@ use {
     http::{StatusCode, header},
     response::{IntoResponse, Response},
   },
-  clap::Parser,
+  camino::{Utf8Path, Utf8PathBuf},
+  clap::{Parser, ValueHint},
   rand::distr::{Alphanumeric, SampleString},
+  redb::{Database, ReadableDatabase, ReadableTable, TableDefinition},
   serde::{Deserialize, Serialize},
   snafu::{ErrorCompat, OptionExt, ResultExt, Snafu},
   std::{
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
     collections::VecDeque,
-    future, io, mem,
+    future, io, iter, mem,
     net::{IpAddr, SocketAddr},
     num::NonZeroUsize,
     process::{self, ExitCode, Stdio},
@@ -48,11 +51,17 @@ mod connection;
 mod container;
 mod docker;
 mod error;
+mod error_ext;
 mod event;
+mod execution;
 mod outcome;
+mod output;
 mod sandbox;
 mod server_error;
+mod snippet;
+mod snippets;
 mod stderr_parser;
+mod stream;
 mod subcommand;
 mod task;
 

@@ -144,16 +144,10 @@ function sequenceLength(text: string): number | undefined {
   return 2;
 }
 
-export class AnsiDecoder {
-  private readonly decoder = new TextDecoder();
-
+export class AnsiParser {
   private pending = '';
 
   private style: Style = {};
-
-  decode(bytes: Uint8Array): Segment[] {
-    return this.parse(this.decoder.decode(bytes, { stream: true }));
-  }
 
   parse(text: string): Segment[] {
     const segments: Segment[] = [];

@@ -1,12 +1,10 @@
-import { AnsiDecoder, type Segment } from '@/lib/ansi';
+import { AnsiParser, type Segment } from '@/lib/ansi';
 import { expect, test } from 'bun:test';
 
-function decode(...chunks: string[]): Segment[] {
-  const decoder = new AnsiDecoder();
+function parse(...chunks: string[]): Segment[] {
+  const parser = new AnsiParser();
 
-  return chunks.flatMap((chunk) =>
-    decoder.decode(new TextEncoder().encode(chunk))
-  );
+  return chunks.flatMap((chunk) => parser.parse(chunk));
 }
 
 test('styles', () => {
@@ -27,29 +25,20 @@ test('styles', () => {
   ];
 
   for (const [codes, style] of cases) {
-    expect(decode(`\u001B[${codes}mfoo`)).toEqual([{ style, text: 'foo' }]);
+    expect(parse(`\u001B[${codes}mfoo`)).toEqual([{ style, text: 'foo' }]);
   }
 });
 
 test('sequences can be split between chunks', () => {
-  expect(decode('foo\u001B', '[3', '1mbar\u001B[0m')).toEqual([
+  expect(parse('foo\u001B', '[3', '1mbar\u001B[0m')).toEqual([
     { style: {}, text: 'foo' },
     { style: { foreground: 'var(--ansi-red)' }, text: 'bar' },
   ]);
 });
 
-test('characters can be split between chunks', () => {
-  const decoder = new AnsiDecoder();
-
-  const bytes = new TextEncoder().encode('é');
-
-  expect(decoder.decode(bytes.subarray(0, 1))).toEqual([]);
-  expect(decoder.decode(bytes.subarray(1))).toEqual([{ style: {}, text: 'é' }]);
-});
-
 test('other sequences are removed', () => {
   expect(
-    decode('\u001B[2Jfoo', '\u001B]8;;bar\u001B\\baz\u001B]8;;\u0007')
+    parse('\u001B[2Jfoo', '\u001B]8;;bar\u001B\\baz\u001B]8;;\u0007')
   ).toEqual([
     { style: {}, text: 'foo' },
     { style: {}, text: 'baz' },

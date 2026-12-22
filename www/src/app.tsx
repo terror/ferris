@@ -1,54 +1,46 @@
-import { Editor, type EditorHandle } from '@/components/editor';
-import { Header } from '@/components/header';
-import { Output } from '@/components/output';
-import { loadDraft, saveDraft } from '@/lib/draft';
-import type { Runner, Task } from '@/lib/runner';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { Playground } from '@/components/playground';
+import type { Navigation } from '@/lib/navigation';
+import type { Runner } from '@/lib/runner';
+import { useSyncExternalStore } from 'react';
 
-export function App({ runner }: { runner: Runner }) {
-  const { diagnostics, running, source } = useSyncExternalStore(
-    runner.subscribe,
-    runner.getSnapshot
+const MESSAGES = {
+  failed: 'Couldn’t load this snippet. Check your connection and try again.',
+  loading: 'Loading…',
+  missing: 'This snippet doesn’t exist.',
+};
+
+export function App({
+  navigation,
+  runner,
+}: {
+  navigation: Navigation;
+  runner: Runner;
+}) {
+  const { id, snippet, status, version } = useSyncExternalStore(
+    navigation.subscribe,
+    navigation.getSnapshot
   );
 
-  const [code, setCode] = useState(loadDraft);
-
-  const editor = useRef<EditorHandle>(null);
-
-  const start = (task: Task) => {
-    if (task === 'format') {
-      runner.format(code, (formatted) => {
-        editor.current?.replace(code, formatted);
-      });
-    } else {
-      runner.run(task, code);
-    }
-  };
+  if (status !== 'ready') {
+    return (
+      <main className='flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center text-sm'>
+        <p>{MESSAGES[status]}</p>
+        {status !== 'loading' && (
+          <a className='underline underline-offset-4' href='/'>
+            Start a new one
+          </a>
+        )}
+      </main>
+    );
+  }
 
   return (
-    <div className='flex h-dvh flex-col'>
-      <Header onStart={start} onStop={runner.stop} running={running} />
-      <main className='flex min-h-0 flex-1 flex-col md:flex-row'>
-        <Editor
-          code={code}
-          diagnostics={diagnostics}
-          onChange={(code) => {
-            setCode(code);
-            saveDraft(code);
-          }}
-          onFormat={() => {
-            if (!running) {
-              start('format');
-            }
-          }}
-          onRun={() => {
-            start('run');
-          }}
-          ref={editor}
-          source={source}
-        />
-        <Output runner={runner} />
-      </main>
-    </div>
+    <Playground
+      id={id}
+      key={version}
+      onShare={navigation.share}
+      runner={runner}
+      snippet={snippet}
+    />
   );
 }

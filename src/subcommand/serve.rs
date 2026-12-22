@@ -2,14 +2,14 @@ use {
   self::static_asset::StaticAsset,
   super::*,
   axum::{
-    Router,
-    extract::{Request, WebSocketUpgrade},
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Request, WebSocketUpgrade},
     http::{HeaderValue, Uri},
     middleware::{self, Next},
-    routing::get,
+    routing::{get, post},
   },
   axum_server::Handle,
-  tokio::runtime,
+  tokio::{runtime, task::block_in_place},
   tower_http::{
     compression::CompressionLayer, set_header::SetResponseHeaderLayer,
   },
@@ -18,6 +18,7 @@ use {
 mod static_asset;
 
 type SandboxExtension = Extension<Arc<Sandbox>>;
+type SnippetsExtension = Extension<Arc<Snippets>>;
 
 #[derive(Parser)]
 pub(crate) struct Serve {
@@ -28,6 +29,14 @@ pub(crate) struct Serve {
     long
   )]
   address: IpAddr,
+  #[arg(
+    default_value = "ferris.redb",
+    env = "FERRIS_DATABASE",
+    help = "Store snippets in <DATABASE>",
+    long,
+    value_hint = ValueHint::FilePath
+  )]
+  database: Utf8PathBuf,
   #[arg(default_value_t = 8080, env = "PORT", help = "Listen on <PORT>", long)]
   port: u16,
   #[arg(
@@ -76,6 +85,15 @@ impl Serve {
 
   const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
+  const SNIPPET_LIMIT: usize = 4 * 1024 * 1024;
+
+  async fn create_snippet(
+    snippets: SnippetsExtension,
+    Json(snippet): Json<Snippet>,
+  ) -> ServerResult<String> {
+    block_in_place(|| snippets.insert(&snippet))
+  }
+
   async fn execute(
     Extension(sandbox): SandboxExtension,
     upgrade: WebSocketUpgrade,
@@ -103,19 +121,27 @@ impl Serve {
     if let Some(error) = response.extensions().get::<Arc<ServerError>>()
       && response.status().is_server_error()
     {
-      tracing::error!("{method} {uri}: {error}");
+      tracing::error!("{method} {uri}: {}", error.chain());
     }
 
     response
   }
 
-  fn router(sandbox: Arc<Sandbox>) -> Router {
+  fn router(sandbox: Arc<Sandbox>, snippets: Arc<Snippets>) -> Router {
     Router::new()
       .route("/api/run", get(Self::execute))
+      .route(
+        "/api/snippets",
+        post(Self::create_snippet)
+          .layer(DefaultBodyLimit::max(Self::SNIPPET_LIMIT)),
+      )
+      .route("/api/snippets/{id}", get(Self::snippet))
       .route("/health", get(Self::health))
+      .route("/s/{id}", get(Self::shared))
       .fallback(Self::fallback)
       .layer(middleware::from_fn(Self::log_layer))
       .layer(Extension(sandbox))
+      .layer(Extension(snippets))
       .layer(CompressionLayer::new())
       .layer(SetResponseHeaderLayer::overriding(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -159,6 +185,8 @@ impl Serve {
       .into_std()
       .context(error::ListenerIntoStandard)?;
 
+    let snippets = Snippets::open(&self.database)?;
+
     println!(
       "listening on http://{}",
       listener.local_addr().context(error::ListenerAddress)?,
@@ -177,8 +205,32 @@ impl Serve {
     axum_server::from_tcp(listener)
       .context(error::Serve)?
       .handle(handle)
-      .serve(Self::router(Arc::new(sandbox)).into_make_service())
+      .serve(
+        Self::router(Arc::new(sandbox), Arc::new(snippets)).into_make_service(),
+      )
       .await
       .context(error::Serve)
+  }
+
+  async fn shared() -> ServerResult<Response> {
+    Ok(([("x-robots-tag", "noindex")], StaticAsset::get("")?).into_response())
+  }
+
+  async fn snippet(
+    snippets: SnippetsExtension,
+    Path(id): Path<String>,
+  ) -> ServerResult<Response> {
+    let snippet = block_in_place(|| snippets.get(&id))?;
+
+    Ok(
+      (
+        [
+          (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+          (header::CONTENT_TYPE, "application/json"),
+        ],
+        snippet,
+      )
+        .into_response(),
+    )
   }
 }

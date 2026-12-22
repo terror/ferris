@@ -1,5 +1,7 @@
 import { App } from '@/app';
+import { Navigation } from '@/lib/navigation';
 import { Runner } from '@/lib/runner';
+import type { Snippet } from '@/lib/snippet';
 import { EditorView } from '@codemirror/view';
 import {
   act,
@@ -10,12 +12,28 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { serve } from 'bun';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 
-const idle = new Runner('ws://127.0.0.1:1');
+const navigations: Navigation[] = [];
+
+function open(url = 'ws://127.0.0.1:1') {
+  const runner = new Runner(url);
+
+  const navigation = new Navigation(runner);
+
+  navigations.push(navigation);
+
+  return render(<App navigation={navigation} runner={runner} />);
+}
 
 afterEach(() => {
   cleanup();
+
+  for (const navigation of navigations.splice(0)) {
+    navigation.destroy();
+  }
+
+  history.replaceState(null, '', '/');
   localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
@@ -31,7 +49,7 @@ function replace(insert: string) {
 }
 
 test('drafts are restored', () => {
-  const { unmount } = render(<App runner={idle} />);
+  const { unmount } = open();
 
   const view = EditorView.findFromDOM(screen.getByLabelText('Code'))!;
 
@@ -43,7 +61,7 @@ test('drafts are restored', () => {
 
   unmount();
 
-  render(<App runner={idle} />);
+  open();
 
   expect(screen.getByLabelText('Code').textContent).toBe('foo');
 });
@@ -79,7 +97,7 @@ test('programs can be run, given input, stopped, and formatted', async () => {
     },
   });
 
-  render(<App runner={new Runner(`ws://127.0.0.1:${server.port}`)} />);
+  open(`ws://127.0.0.1:${server.port}`);
 
   replace('foo');
 
@@ -135,8 +153,102 @@ test('programs can be run, given input, stopped, and formatted', async () => {
   );
 });
 
+test('snippets can be shared, edited, reset, and reopened', async () => {
+  using server = serve({
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response(),
+    port: 0,
+    websocket: {
+      message(socket) {
+        socket.send(new TextEncoder().encode('\u0000bar\n'));
+        socket.send(JSON.stringify({ code: 0, kind: 'exit' }));
+      },
+    },
+  });
+
+  let shared: Snippet | undefined;
+
+  using request = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async (_input: unknown, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          shared = JSON.parse(init.body as string) as Snippet;
+          return Promise.resolve(new Response('baz'));
+        }
+
+        return Promise.resolve(
+          shared ? Response.json(shared) : new Response(null, { status: 404 })
+        );
+      },
+      { preconnect: () => {} }
+    )
+  );
+
+  const { unmount } = open(`ws://127.0.0.1:${server.port}`);
+
+  replace('foo');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+  await screen.findByText('bar');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Share' }));
+
+  await waitFor(() => {
+    expect(location.pathname).toBe('/s/baz');
+  });
+
+  expect(shared).toEqual({
+    code: 'foo',
+    execution: {
+      compiled: false,
+      duration: expect.any(Number),
+      outcome: { code: 0, kind: 'exit' },
+      output: [{ data: 'bar\n', stream: 'stdout' }],
+      task: 'run',
+    },
+  });
+
+  replace('bob');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+
+  expect(screen.getByLabelText('Code').textContent).toBe('foo');
+  expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+
+  unmount();
+
+  open();
+
+  await screen.findByText('bar');
+
+  expect(screen.getByLabelText('Code').textContent).toBe('foo');
+  expect(screen.getByRole('status').textContent).toMatch(
+    /^Finished · \d+\.\d\d s$/
+  );
+
+  expect(request).toHaveBeenLastCalledWith('/api/snippets/baz');
+});
+
+test('missing snippets are reported', async () => {
+  using request = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async () => Promise.resolve(new Response(null, { status: 404 })),
+      { preconnect: () => {} }
+    )
+  );
+
+  history.replaceState(null, '', '/s/foo');
+
+  open();
+
+  await screen.findByText('This snippet doesn’t exist.');
+
+  expect(request).toHaveBeenLastCalledWith('/api/snippets/foo');
+});
+
 test('theme can be toggled', () => {
-  render(<App runner={idle} />);
+  open();
 
   fireEvent.click(screen.getByRole('button', { name: 'Use dark theme' }));
 
