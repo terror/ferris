@@ -14,6 +14,7 @@ export interface EditorHandle {
 }
 
 export function Editor({
+  autoFocus = true,
   code,
   diagnostics,
   onChange,
@@ -22,6 +23,7 @@ export function Editor({
   ref,
   source,
 }: {
+  autoFocus?: boolean;
   code: string;
   diagnostics: CompilerDiagnostic[];
   onChange: (code: string) => void;
@@ -40,22 +42,24 @@ export function Editor({
 
   const run = useEffectEvent(onRun);
 
-  const create = useEffectEvent((parent: HTMLElement) =>
-    createEditor(parent, code, {
+  const create = useEffectEvent((parent: HTMLElement) => {
+    const view = createEditor(parent, code, {
       onChange: change,
       onFormat: format,
       onRun: run,
-    })
-  );
+    });
+
+    if (autoFocus && matchMedia('(pointer: fine)').matches) {
+      view.focus();
+    }
+
+    return view;
+  });
 
   useEffect(() => {
     const current = create(parent.current!);
 
     view.current = current;
-
-    if (matchMedia('(pointer: fine)').matches) {
-      current.focus();
-    }
 
     return () => {
       view.current = null;

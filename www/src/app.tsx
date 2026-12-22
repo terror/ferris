@@ -1,3 +1,4 @@
+import { Embed } from '@/components/embed';
 import { Playground } from '@/components/playground';
 import type { Navigation } from '@/lib/navigation';
 import type { Runner } from '@/lib/runner';
@@ -16,16 +17,14 @@ export function App({
   navigation: Navigation;
   runner: Runner;
 }) {
-  const { id, original, status, version } = useSyncExternalStore(
-    navigation.subscribe,
-    navigation.getSnapshot
-  );
+  const { draft, embedded, id, original, status, version } =
+    useSyncExternalStore(navigation.subscribe, navigation.getSnapshot);
 
   if (status !== 'ready') {
     return (
       <main className='flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center text-sm'>
         <p>{MESSAGES[status]}</p>
-        {status !== 'loading' && (
+        {status !== 'loading' && !embedded && (
           <a className='underline underline-offset-4' href='/'>
             Start a new one
           </a>
@@ -34,10 +33,16 @@ export function App({
     );
   }
 
+  if (embedded && id !== undefined && original !== undefined) {
+    return <Embed id={id} key={version} original={original} runner={runner} />;
+  }
+
   return (
     <Playground
+      draft={draft}
       id={id}
       key={version}
+      onOpen={navigation.open}
       onShare={navigation.share}
       original={original}
       runner={runner}

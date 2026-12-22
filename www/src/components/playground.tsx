@@ -4,16 +4,21 @@ import { Output } from '@/components/output';
 import { useShare } from '@/hooks/use-share';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
 import type { Runner, Task } from '@/lib/runner';
-import { createSnippet, snippetPath } from '@/lib/snippet';
+import { createSnippet, embedPath, snippetPath } from '@/lib/snippet';
+import { parseLink } from '@/lib/target';
 import { useRef, useState, useSyncExternalStore } from 'react';
 
 export function Playground({
+  draft,
   id,
+  onOpen,
   onShare,
   original,
   runner,
 }: {
+  draft: string | undefined;
   id: string | undefined;
+  onOpen: (path: string) => void;
   onShare: (id: string, original: string) => void;
   original: string | undefined;
   runner: Runner;
@@ -23,11 +28,13 @@ export function Playground({
     runner.getSnapshot
   );
 
-  const [code, setCode] = useState(() => loadDraft(id, original));
+  const [code, setCode] = useState(() => loadDraft(draft, original));
 
   const [shared, setShared] = useState<string | null>(null);
 
-  const { share, state } = useShare();
+  const embed = useShare();
+
+  const link = useShare();
 
   const editor = useRef<EditorHandle>(null);
 
@@ -54,8 +61,8 @@ export function Playground({
 
     const created = await createSnippet(code, execution);
 
-    if (id !== undefined) {
-      clearDraft(id);
+    if (draft !== undefined) {
+      clearDraft(draft);
     }
 
     setShared(execution);
@@ -68,6 +75,21 @@ export function Playground({
   return (
     <div className='flex h-dvh flex-col'>
       <Header
+        embedState={embed.state}
+        linkState={link.state}
+        onEmbed={
+          id !== undefined && original === code
+            ? () => {
+                const { href } = new URL(embedPath(id), location.origin);
+
+                void embed.share(
+                  Promise.resolve(
+                    `<iframe loading="lazy" src="${href}" style="border: 0; height: 480px; width: 100%" title="Ferris"></iframe>`
+                  )
+                );
+              }
+            : undefined
+        }
         onReset={
           original !== undefined && original !== code
             ? () => {
@@ -76,24 +98,30 @@ export function Playground({
             : undefined
         }
         onShare={() => {
-          void share(create());
+          void link.share(create());
         }}
         onStart={start}
         onStop={runner.stop}
         running={running}
-        shareState={state}
       />
       <main className='flex min-h-0 flex-1 flex-col md:flex-row'>
         <Editor
           code={code}
           diagnostics={diagnostics}
           onChange={(code) => {
+            const path = parseLink(code);
+
+            if (path !== undefined) {
+              onOpen(path);
+              return;
+            }
+
             setCode(code);
 
-            if (id !== undefined && code === original) {
-              clearDraft(id);
+            if (draft !== undefined && code === original) {
+              clearDraft(draft);
             } else {
-              saveDraft(id, code);
+              saveDraft(draft, code);
             }
           }}
           onFormat={() => {
@@ -107,7 +135,10 @@ export function Playground({
           ref={editor}
           source={source}
         />
-        <Output runner={runner} />
+        <Output
+          className='border-t md:border-t-0 md:border-l'
+          runner={runner}
+        />
       </main>
     </div>
   );

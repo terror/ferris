@@ -150,6 +150,7 @@ impl Serve {
           .layer(DefaultBodyLimit::max(Self::SNIPPET_LIMIT)),
       )
       .route("/api/snippets/{id}", get(Self::snippet))
+      .route("/e/{id}", get(Self::shared))
       .route("/health", get(Self::health))
       .route("/s/{id}", get(Self::shared))
       .fallback(Self::fallback)

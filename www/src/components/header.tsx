@@ -6,6 +6,7 @@ import { formatShortcut, runShortcut } from '@/lib/shortcuts';
 import { setTheme } from '@/lib/theme';
 import {
   AlignLeftIcon,
+  CodeXmlIcon,
   FlaskConicalIcon,
   type LucideIcon,
   MoonIcon,
@@ -16,6 +17,14 @@ import {
   SquareIcon,
   SunIcon,
 } from 'lucide-react';
+
+const EMBED_LABELS: Record<ShareState, string> = {
+  copied: 'HTML copied',
+  expired: 'Couldn’t copy',
+  failed: 'Couldn’t copy',
+  idle: 'Embed',
+  shared: 'Couldn’t copy',
+};
 
 const SHARE_LABELS: Record<ShareState, string> = {
   copied: 'Link copied',
@@ -69,19 +78,23 @@ function Tool({
 }
 
 export function Header({
+  embedState,
+  linkState,
+  onEmbed,
   onReset,
   onShare,
   onStart,
   onStop,
   running,
-  shareState,
 }: {
+  embedState: ShareState;
+  linkState: ShareState;
+  onEmbed: (() => void) | undefined;
   onReset: (() => void) | undefined;
   onShare: () => void;
   onStart: (task: Task) => void;
   onStop: () => void;
   running: boolean;
-  shareState: ShareState;
 }) {
   const theme = useTheme();
 
@@ -110,6 +123,14 @@ export function Header({
       >
         <ThemeIcon strokeWidth={1.75} />
       </Button>
+      {onEmbed && (
+        <Tool
+          icon={CodeXmlIcon}
+          label={EMBED_LABELS[embedState]}
+          onClick={onEmbed}
+          title='Copy HTML to embed this snippet'
+        />
+      )}
       {onReset && (
         <Tool
           icon={RotateCcwIcon}
@@ -133,7 +154,7 @@ export function Header({
       <Tool
         disabled={running}
         icon={Share2Icon}
-        label={SHARE_LABELS[shareState]}
+        label={SHARE_LABELS[linkState]}
         onClick={onShare}
         title='Create a link to this code and its output'
       />

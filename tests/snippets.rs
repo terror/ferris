@@ -16,13 +16,15 @@ fn code() {
     Err(ureq::Error::StatusCode(404)),
   ));
 
-  assert_eq!(
-    ureq::get(format!("http://{}/s/{id}", server.address()))
-      .call()
-      .unwrap()
-      .headers()["x-robots-tag"],
-    "noindex",
-  );
+  for path in ["e", "s"] {
+    assert_eq!(
+      ureq::get(format!("http://{}/{path}/{id}", server.address()))
+        .call()
+        .unwrap()
+        .headers()["x-robots-tag"],
+      "noindex",
+    );
+  }
 }
 
 fn create(server: &Server, snippet: Value) -> Result<String, ureq::Error> {

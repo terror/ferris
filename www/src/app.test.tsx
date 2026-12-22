@@ -25,6 +25,15 @@ function open(url = 'ws://127.0.0.1:1') {
   return render(<App navigation={navigation} runner={runner} />);
 }
 
+function respond(...responses: Response[]) {
+  return spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async () => Promise.resolve(responses.shift() ?? Response.error()),
+      { preconnect: () => {} }
+    )
+  );
+}
+
 afterEach(() => {
   cleanup();
 
@@ -167,7 +176,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
     },
   });
 
-  const responses = [
+  using request = respond(
     new Response(null, { status: 404 }),
     new Response('baz'),
     Response.json({
@@ -179,14 +188,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
         output: [{ data: btoa('bar\n'), stream: 'stdout' }],
         task: 'run',
       },
-    }),
-  ];
-
-  using request = spyOn(globalThis, 'fetch').mockImplementation(
-    Object.assign(
-      async () => Promise.resolve(responses.shift() ?? Response.error()),
-      { preconnect: () => {} }
-    )
+    })
   );
 
   const { unmount } = open(`ws://127.0.0.1:${server.port}`);
@@ -233,12 +235,7 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
 });
 
 test('missing snippets are reported', async () => {
-  using request = spyOn(globalThis, 'fetch').mockImplementation(
-    Object.assign(
-      async () => Promise.resolve(new Response(null, { status: 404 })),
-      { preconnect: () => {} }
-    )
-  );
+  using request = respond(new Response(null, { status: 404 }));
 
   history.replaceState(null, '', '/s/foo');
 
@@ -247,6 +244,54 @@ test('missing snippets are reported', async () => {
   await screen.findByText('This snippet doesn’t exist.');
 
   expect(request).toHaveBeenLastCalledWith('/api/snippets/foo');
+});
+
+test('gists can be imported', async () => {
+  using request = respond(
+    Response.json({
+      files: {
+        bar: { content: 'bar', language: 'Text', truncated: false },
+        baz: { content: 'baz', language: 'Rust', truncated: false },
+      },
+    })
+  );
+
+  open();
+
+  replace('foo');
+
+  replace('https://gist.github.com/0123456789abcdef0123');
+
+  await waitFor(() => {
+    expect(screen.getByLabelText('Code').textContent).toBe('baz');
+  });
+
+  expect(location.search).toBe('?gist=0123456789abcdef0123');
+
+  expect(request).toHaveBeenLastCalledWith(
+    'https://api.github.com/gists/0123456789abcdef0123'
+  );
+
+  expect(localStorage.getItem('draft')).toBe('"foo"');
+});
+
+test('snippets can be embedded', async () => {
+  using _ = respond(Response.json({ code: 'foo', execution: null }));
+
+  history.replaceState(null, '', '/e/bar');
+
+  open();
+
+  const link = await screen.findByRole('link', { name: 'Open in Ferris' });
+
+  expect(link.getAttribute('href')).toBe('/s/bar');
+
+  replace('baz');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+
+  expect(screen.getByLabelText('Code').textContent).toBe('foo');
+  expect(localStorage.length).toBe(0);
 });
 
 test('theme can be toggled', () => {

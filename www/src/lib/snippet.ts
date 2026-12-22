@@ -1,6 +1,6 @@
 import type { Execution } from '@/lib/runner';
 
-interface Snippet {
+export interface Snippet {
   code: string;
   execution: Execution | null;
 }
@@ -42,8 +42,8 @@ export async function loadSnippet(id: string): Promise<Snippet | undefined> {
   return (await response.json()) as Snippet;
 }
 
-export function parseSnippetId(pathname: string): string | undefined {
-  return /^\/s\/([\dA-Za-z]+)\/?$/.exec(pathname)?.[1];
+export function embedPath(id: string): string {
+  return `/e/${id}`;
 }
 
 export function snippetPath(id: string): string {

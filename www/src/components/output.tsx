@@ -5,7 +5,7 @@ import { describe } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { useState, useSyncExternalStore } from 'react';
 
-function className({ bold, dim, italic, underline }: Style): string {
+function segmentClassName({ bold, dim, italic, underline }: Style): string {
   return cn(
     bold && 'font-semibold',
     dim && 'opacity-70',
@@ -14,7 +14,13 @@ function className({ bold, dim, italic, underline }: Style): string {
   );
 }
 
-export function Output({ runner }: { runner: Runner }) {
+export function Output({
+  className,
+  runner,
+}: {
+  className: string;
+  runner: Runner;
+}) {
   const snapshot = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
 
   const { running, segments, task } = snapshot;
@@ -26,13 +32,13 @@ export function Output({ runner }: { runner: Runner }) {
   return (
     <section
       aria-label='Output'
-      className='flex min-h-0 min-w-0 flex-1 flex-col border-t md:border-t-0 md:border-l'
+      className={cn('flex min-h-0 min-w-0 flex-1 flex-col', className)}
     >
       <div className='flex min-h-0 flex-1 flex-col-reverse overflow-auto'>
         <pre className='mb-auto p-3 font-mono text-sm/6 wrap-break-word whitespace-pre-wrap'>
           {segments.map(({ style, text }, index) => (
             <span
-              className={className(style)}
+              className={segmentClassName(style)}
               key={index}
               style={{
                 backgroundColor: style.background,
