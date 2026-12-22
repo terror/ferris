@@ -315,6 +315,44 @@ test('snippets can be embedded', async () => {
   expect(localStorage.length).toBe(0);
 });
 
+test('panes can be resized', async () => {
+  using _ = spyOn(
+    HTMLElement.prototype,
+    'getBoundingClientRect'
+  ).mockReturnValue(new DOMRect(0, 0, 1000, 500));
+
+  const { unmount } = open();
+
+  const handle = await screen.findByRole('separator', {
+    name: 'Resize output',
+  });
+
+  expect(handle.getAttribute('aria-valuenow')).toBe('50');
+
+  fireEvent.pointerDown(handle, { clientX: 502, pointerId: 1 });
+  fireEvent.pointerMove(handle, { clientX: 602, pointerId: 1 });
+  fireEvent.pointerUp(handle, { clientX: 602, pointerId: 1 });
+  fireEvent.pointerMove(handle, { clientX: 700, pointerId: 1 });
+
+  expect(handle.getAttribute('aria-valuenow')).toBe('60');
+
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+
+  unmount();
+
+  open();
+
+  const reopened = await screen.findByRole('separator', {
+    name: 'Resize output',
+  });
+
+  expect(reopened.getAttribute('aria-valuenow')).toBe('58');
+
+  fireEvent.doubleClick(reopened);
+
+  expect(reopened.getAttribute('aria-valuenow')).toBe('50');
+});
+
 test('theme can be toggled', async () => {
   open();
 

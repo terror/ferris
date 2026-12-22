@@ -1,6 +1,7 @@
 import { Editor, type EditorHandle } from '@/components/editor';
 import { Header } from '@/components/header';
 import { Output } from '@/components/output';
+import { Panes } from '@/components/panes';
 import { useShare } from '@/hooks/use-share';
 import { useStore } from '@/hooks/use-store';
 import type { Task } from '@/lib/bindings';
@@ -106,42 +107,46 @@ export function Playground({
         onStop={runner.stop}
         running={running}
       />
-      <main className='flex min-h-0 flex-1 flex-col md:flex-row'>
-        <Editor
-          code={code}
-          diagnostics={diagnostics}
-          onChange={(code) => {
-            const path = parseLink(code);
+      <Panes
+        first={
+          <Editor
+            code={code}
+            diagnostics={diagnostics}
+            onChange={(code) => {
+              const path = parseLink(code);
 
-            if (path !== undefined) {
-              onOpen(path);
-              return;
-            }
+              if (path !== undefined) {
+                onOpen(path);
+                return;
+              }
 
-            setCode(code);
+              setCode(code);
 
-            if (draft !== undefined && code === original) {
-              clearDraft(draft);
-            } else {
-              saveDraft(draft, code);
-            }
-          }}
-          onFormat={() => {
-            if (!running) {
-              start('format');
-            }
-          }}
-          onRun={() => {
-            start('run');
-          }}
-          ref={editor}
-          source={source}
-        />
-        <Output
-          className='border-t md:border-t-0 md:border-l'
-          runner={runner}
-        />
-      </main>
+              if (draft !== undefined && code === original) {
+                clearDraft(draft);
+              } else {
+                saveDraft(draft, code);
+              }
+            }}
+            onFormat={() => {
+              if (!running) {
+                start('format');
+              }
+            }}
+            onRun={() => {
+              start('run');
+            }}
+            ref={editor}
+            source={source}
+          />
+        }
+        second={
+          <Output
+            className='border-t md:border-t-0 md:border-l'
+            runner={runner}
+          />
+        }
+      />
     </div>
   );
 }
