@@ -21,6 +21,8 @@ result_large_err = "allow"
 similar_names = "allow"
 struct_excessive_bools = "allow"
 too_many_lines = "allow"
+unused_async = "allow"
+unused_async_trait_impl = "allow"
 wildcard_imports = "allow"
 
 [lints.rust]
@@ -35,13 +37,21 @@ name = "integration"
 path = "tests/lib.rs"
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
+axum-server = "0.9.2"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+ctrlc = { version = "3.5.4", features = ["termination"] }
+rand = "0.10.5"
 rust-embed = { version = "8.14.0", features = ["mime-guess", "deterministic-timestamps"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 snafu = "0.9.2"
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal"] }
-tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "trace"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "set-header"] }
+tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 [dev-dependencies]
+serde_json = "1.0.157"
+tungstenite = "0.30.0"
 ureq = { version = "3.6.0", default-features = false }

@@ -1,0 +1,55 @@
+use super::*;
+
+pub(crate) struct Docker {
+  pub(crate) image: String,
+  pub(crate) runtime: Option<String>,
+  pub(crate) time_limit: Duration,
+}
+
+impl Docker {
+  const ARGUMENTS: &[&str] = &[
+    "run",
+    "--cap-drop=ALL",
+    "--cpus=2",
+    "--interactive",
+    "--log-driver=none",
+    "--memory=1g",
+    "--memory-swap=1g",
+    "--network=none",
+    "--pids-limit=256",
+    "--pull=never",
+    "--read-only",
+    "--rm",
+    "--security-opt=no-new-privileges",
+    "--tmpfs=/tmp:exec,mode=1777,nodev,nosuid,size=256m",
+    "--ulimit=core=0",
+  ];
+
+  const GRACE: Duration = Duration::from_secs(5);
+
+  pub(crate) async fn start(&self) -> Result<Container> {
+    let name = format!(
+      "ferris-{}",
+      Alphanumeric.sample_string(&mut rand::rng(), 16),
+    );
+
+    let mut command = Command::new("docker");
+
+    command.args(Self::ARGUMENTS).args(["--name", &name]);
+
+    if let Some(runtime) = &self.runtime {
+      command.args(["--runtime", runtime]);
+    }
+
+    let child = command
+      .arg(&self.image)
+      .arg((self.time_limit + Self::GRACE).as_secs().to_string())
+      .stderr(Stdio::piped())
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()
+      .context(error::DockerSpawn)?;
+
+    Container::new(child, name).await
+  }
+}

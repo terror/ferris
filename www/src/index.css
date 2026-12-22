@@ -22,6 +22,14 @@
   --accent: light-dark(#ededed, #2c2c2c);
   --accent-foreground: var(--foreground);
   --active-line: light-dark(#0000000a, #ffffff0a);
+  --ansi-black: light-dark(#0d0d0d, #5c5c5c);
+  --ansi-blue: light-dark(#1f5fc4, #86b4ff);
+  --ansi-cyan: light-dark(#0b6c80, #66c7da);
+  --ansi-green: light-dark(#1c7347, #74cc9c);
+  --ansi-magenta: light-dark(#b02a78, #f394c6);
+  --ansi-red: light-dark(#b42318, #ff9a8b);
+  --ansi-white: light-dark(#6b6b6b, #ededed);
+  --ansi-yellow: light-dark(#8a5a00, #e8c06a);
   --background: light-dark(#ffffff, #141414);
   --border: light-dark(#e6e6e6, #2e2e2e);
   --card: var(--popover);

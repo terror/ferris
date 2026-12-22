@@ -10,13 +10,24 @@ impl Server {
     &self.address
   }
 
-  pub(crate) fn new() -> Self {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ferris"))
+  fn command(arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ferris"));
+
+    command
       .args(["serve", "--port", "0"])
+      .args(arguments)
       .env_remove("FERRIS_ADDRESS")
-      .stdout(Stdio::piped())
-      .spawn()
-      .unwrap();
+      .stdout(Stdio::piped());
+
+    command
+  }
+
+  pub(crate) fn new() -> Self {
+    Self::with_arguments(&[])
+  }
+
+  fn spawn(command: &mut Command) -> Self {
+    let mut child = command.spawn().unwrap();
 
     let line = BufReader::new(child.stdout.take().unwrap())
       .lines()
@@ -42,6 +53,14 @@ impl Server {
     assert!(status.success());
 
     self.child.wait().unwrap()
+  }
+
+  pub(crate) fn with_arguments(arguments: &[&str]) -> Self {
+    Self::spawn(Self::command(arguments).env("PATH", ""))
+  }
+
+  pub(crate) fn with_sandbox(arguments: &[&str]) -> Self {
+    Self::spawn(&mut Self::command(arguments))
   }
 }
 

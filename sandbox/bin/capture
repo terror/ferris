@@ -1,0 +1,19 @@
+#!/bin/sh
+
+set -eu
+
+previous=
+
+for argument; do
+  case "$previous" in
+    -L | --extern) printf '%s\n%s\n' "$previous" "$argument" ;;
+  esac
+
+  previous="$argument"
+done > /tmp/arguments
+
+if [ -s /tmp/arguments ]; then
+  mv /tmp/arguments /playground/arguments
+fi
+
+exec "$@"

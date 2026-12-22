@@ -1,35 +1,57 @@
 use {
   self::{
-    arguments::Arguments, assets::Assets, error::Error, server::Server,
+    arguments::Arguments, client_message::ClientMessage,
+    connection::Connection, container::Container, docker::Docker, error::Error,
+    outcome::Outcome, sandbox::Sandbox, server_error::ServerError,
     subcommand::Subcommand,
   },
   axum::{
-    Router,
-    http::{StatusCode, Uri, header},
+    Extension,
+    extract::ws::{Message, WebSocket},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
   },
   clap::Parser,
-  rust_embed::{EmbeddedFile, RustEmbed},
-  snafu::{ErrorCompat, ResultExt, Snafu},
+  rand::distr::{Alphanumeric, SampleString},
+  serde::{Deserialize, Serialize},
+  snafu::{ErrorCompat, OptionExt, ResultExt, Snafu},
   std::{
     backtrace::{Backtrace, BacktraceStatus},
+    borrow::Cow,
     future, io,
     net::{IpAddr, SocketAddr},
-    process::ExitCode,
+    num::NonZeroUsize,
+    process::{self, ExitCode, Stdio},
+    sync::{Arc, Mutex},
+    time::Duration,
   },
-  tokio::{net::TcpListener, runtime::Runtime, select, signal},
-  tower_http::{compression::CompressionLayer, trace::TraceLayer},
+  tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    process::{Child, ChildStderr, ChildStdout, Command},
+    select,
+    sync::{
+      Semaphore, SemaphorePermit,
+      mpsc::{self, error::TrySendError},
+    },
+    time::timeout,
+  },
   tracing_subscriber::EnvFilter,
 };
 
 mod arguments;
-mod assets;
+mod client_message;
+mod connection;
+mod container;
+mod docker;
 mod error;
-mod server;
+mod outcome;
+mod sandbox;
+mod server_error;
 mod subcommand;
 
 type Result<T = (), E = Error> = std::result::Result<T, E>;
+type ServerResult<T = ()> = Result<T, ServerError>;
 
 pub fn run() -> ExitCode {
   tracing_subscriber::fmt()

@@ -1,12 +1,27 @@
-import { loadDraft, saveDraft } from '@/lib/draft';
 import { createEditor } from '@/lib/editor';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 
-export function Editor() {
+export function Editor({
+  code,
+  onChange,
+  onRun,
+}: {
+  code: string;
+  onChange: (code: string) => void;
+  onRun: () => void;
+}) {
   const parent = useRef<HTMLDivElement>(null);
 
+  const change = useEffectEvent(onChange);
+
+  const run = useEffectEvent(onRun);
+
+  const create = useEffectEvent((parent: HTMLElement) =>
+    createEditor(parent, code, { onChange: change, onRun: run })
+  );
+
   useEffect(() => {
-    const view = createEditor(parent.current!, loadDraft(), saveDraft);
+    const view = create(parent.current!);
 
     if (matchMedia('(pointer: fine)').matches) {
       view.focus();
@@ -17,5 +32,5 @@ export function Editor() {
     };
   }, []);
 
-  return <div className='h-full' ref={parent} />;
+  return <div className='min-h-0 min-w-0 flex-1' ref={parent} />;
 }

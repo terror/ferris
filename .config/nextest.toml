@@ -3,6 +3,10 @@ nextest-version = "0.9.131"
 [profile.default]
 slow-timeout = { period = "4s", terminate-after = 2 }
 
+[[profile.default.overrides]]
+filter = "test(/^run::/)"
+slow-timeout = { period = "15s", terminate-after = 4 }
+
 [profile.ci]
 fail-fast = false
 flaky-result = "fail"

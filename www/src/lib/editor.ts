@@ -71,7 +71,7 @@ const theme = EditorView.theme({
 export function createEditor(
   parent: HTMLElement,
   doc: string,
-  onChange: (doc: string) => void
+  { onChange, onRun }: { onChange: (doc: string) => void; onRun: () => void }
 ): EditorView {
   return new EditorView({
     doc,
@@ -91,6 +91,13 @@ export function createEditor(
       indentOnInput(),
       indentUnit.of('    '),
       keymap.of([
+        {
+          key: 'Mod-Enter',
+          run: () => {
+            onRun();
+            return true;
+          },
+        },
         ...closeBracketsKeymap,
         ...defaultKeymap,
         ...historyKeymap,

@@ -1,0 +1,20 @@
+#!/bin/sh
+
+set -eu
+
+echo ready
+
+IFS= read -r length
+
+head -c "$length" > main.rs
+
+timeout --signal KILL "$1" /playground/rustc \
+  --color always \
+  --crate-name playground \
+  --edition 2024 \
+  -C debuginfo=line-tables-only \
+  -o main \
+  @/playground/arguments \
+  main.rs < /dev/null
+
+exec timeout --signal KILL "$1" ./main

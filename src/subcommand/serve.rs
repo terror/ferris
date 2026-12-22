@@ -1,4 +1,23 @@
-use super::*;
+use {
+  self::static_asset::StaticAsset,
+  super::*,
+  axum::{
+    Router,
+    extract::{Request, WebSocketUpgrade},
+    http::{HeaderValue, Uri},
+    middleware::{self, Next},
+    routing::get,
+  },
+  axum_server::Handle,
+  tokio::runtime,
+  tower_http::{
+    compression::CompressionLayer, set_header::SetResponseHeaderLayer,
+  },
+};
+
+mod static_asset;
+
+type SandboxExtension = Extension<Arc<Sandbox>>;
 
 #[derive(Parser)]
 pub(crate) struct Serve {
@@ -11,12 +30,155 @@ pub(crate) struct Serve {
   address: IpAddr,
   #[arg(default_value_t = 8080, env = "PORT", help = "Listen on <PORT>", long)]
   port: u16,
+  #[arg(
+    default_value_t = 4,
+    env = "FERRIS_RUN_LIMIT",
+    help = "Allow at most <COUNT> concurrent runs",
+    long,
+    value_name = "COUNT"
+  )]
+  run_limit: usize,
+  #[arg(
+    default_value = "ferris-sandbox",
+    env = "FERRIS_SANDBOX_IMAGE",
+    help = "Run code in containers created from <IMAGE>",
+    long,
+    value_name = "IMAGE"
+  )]
+  sandbox_image: String,
+  #[arg(
+    env = "FERRIS_SANDBOX_RUNTIME",
+    help = "Run containers with OCI runtime <RUNTIME>",
+    long,
+    value_name = "RUNTIME"
+  )]
+  sandbox_runtime: Option<String>,
+  #[arg(
+    default_value_t = 30,
+    env = "FERRIS_TIME_LIMIT",
+    help = "Stop runs after <SECONDS>",
+    long,
+    value_name = "SECONDS"
+  )]
+  time_limit: u32,
+  #[arg(
+    default_value = "2",
+    env = "FERRIS_WARM_LIMIT",
+    help = "Keep <COUNT> idle containers ready",
+    long,
+    value_name = "COUNT"
+  )]
+  warm_limit: NonZeroUsize,
 }
 
 impl Serve {
+  const MESSAGE_LIMIT: usize = 256 * 1024;
+
+  const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+  async fn execute(
+    Extension(sandbox): SandboxExtension,
+    upgrade: WebSocketUpgrade,
+  ) -> Response {
+    upgrade
+      .max_message_size(Self::MESSAGE_LIMIT)
+      .on_upgrade(|socket| Connection::new(sandbox, socket).run())
+  }
+
+  async fn fallback(uri: Uri) -> ServerResult<StaticAsset> {
+    StaticAsset::get(uri.path().trim_start_matches('/'))
+  }
+
+  async fn health() -> &'static str {
+    "ok"
+  }
+
+  async fn log_layer(request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+
+    let uri = request.uri().clone();
+
+    let response = next.run(request).await;
+
+    if let Some(error) = response.extensions().get::<Arc<ServerError>>()
+      && response.status().is_server_error()
+    {
+      tracing::error!("{method} {uri}: {error}");
+    }
+
+    response
+  }
+
+  fn router(sandbox: Arc<Sandbox>) -> Router {
+    Router::new()
+      .route("/api/run", get(Self::execute))
+      .route("/health", get(Self::health))
+      .fallback(Self::fallback)
+      .layer(middleware::from_fn(Self::log_layer))
+      .layer(Extension(sandbox))
+      .layer(CompressionLayer::new())
+      .layer(SetResponseHeaderLayer::overriding(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+      ))
+  }
+
   pub(crate) fn run(self) -> Result {
-    Runtime::new()
+    runtime::Builder::new_multi_thread()
+      .enable_all()
+      .build()
       .context(error::Runtime)?
-      .block_on(Server::run(SocketAddr::new(self.address, self.port)))
+      .block_on(self.serve())
+  }
+
+  async fn serve(self) -> Result {
+    let handle = Handle::new();
+
+    {
+      let handle = handle.clone();
+
+      let mut shutting_down = false;
+
+      ctrlc::set_handler(move || {
+        if shutting_down {
+          process::exit(1);
+        }
+
+        handle.graceful_shutdown(Some(Self::SHUTDOWN_TIMEOUT));
+
+        shutting_down = true;
+      })
+      .context(error::SignalHandler)?;
+    }
+
+    let address = SocketAddr::new(self.address, self.port);
+
+    let listener = TcpListener::bind(address)
+      .await
+      .context(error::BindListener { address })?
+      .into_std()
+      .context(error::ListenerIntoStandard)?;
+
+    println!(
+      "listening on http://{}",
+      listener.local_addr().context(error::ListenerAddress)?,
+    );
+
+    let sandbox = Sandbox::new(
+      Docker {
+        image: self.sandbox_image,
+        runtime: self.sandbox_runtime,
+        time_limit: Duration::from_secs(self.time_limit.into()),
+      },
+      self.run_limit,
+      self.warm_limit,
+    );
+
+    axum_server::from_tcp(listener)
+      .context(error::Serve)?
+      .handle(handle)
+      .serve(Self::router(Arc::new(sandbox)).into_make_service())
+      .await
+      .context(error::Serve)
   }
 }

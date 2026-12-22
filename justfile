@@ -18,12 +18,16 @@ build-container:
   docker build --tag ferris:latest .
 
 [group: 'build']
+build-sandbox:
+  docker build --tag ferris-sandbox sandbox
+
+[group: 'build']
 [working-directory: 'www']
 build-web:
   bun run build
 
 [group: 'check']
-ci: forbid fmt-check lint test
+ci: forbid fmt-check lint test test-sandbox
   cargo update --locked --package ferris
 
 [group: 'check']
@@ -35,7 +39,7 @@ clippy:
 dev: dev-server dev-web
 
 [group: 'dev']
-dev-server:
+dev-server: build-sandbox
   cargo watch --clear --ignore www --exec 'run serve'
 
 [group: 'dev']
@@ -85,6 +89,10 @@ run *args:
 
 [group: 'test']
 test: test-server test-web
+
+[group: 'test']
+test-sandbox: build-sandbox
+  cargo nextest run --workspace --run-ignored only
 
 [group: 'test']
 test-server: build-web
