@@ -1,4 +1,5 @@
-import type { Runner, Task } from '@/lib/runner';
+import type { Finished, RunState } from '@/lib/run-state';
+import type { Task } from '@/lib/runner';
 import { runShortcut } from '@/lib/shortcuts';
 
 const FAILURES: Record<Exclude<Task, 'run'>, string> = {
@@ -19,11 +20,6 @@ const OUTCOMES = {
   'rate-limited': 'Too many runs, try again in a moment',
   stopped: 'Stopped',
   timeout: 'Timed out',
-};
-
-const PENDING = {
-  starting: 'Starting up, this can take a few seconds…',
-  waiting: 'Waiting for a turn…',
 };
 
 const PROGRESS: Record<Task, string> = {
@@ -48,49 +44,44 @@ const SUCCESSES: Record<Task, string> = {
   test: 'Tests passed',
 };
 
-export function describe({
-  compiled,
-  duration,
-  outcome,
-  pending,
-  running,
-  task,
-}: ReturnType<Runner['getSnapshot']>): string {
-  if (pending) {
-    return PENDING[pending];
-  }
-
-  if (running) {
-    return compiled || task === 'clippy' || task === 'format'
-      ? PROGRESS[task]
-      : 'Compiling…';
-  }
-
-  if (!outcome) {
-    return `Press ${runShortcut} to run`;
-  }
-
-  const seconds = `${(duration / 1000).toFixed(2)} s`;
-
+function describeOutcome({ compiled, outcome }: Finished, task: Task): string {
   if (outcome.kind !== 'exit') {
-    return `${OUTCOMES[outcome.kind]} · ${seconds}`;
+    return OUTCOMES[outcome.kind];
   }
 
   const { code } = outcome;
 
   if (code === 0) {
-    return `${SUCCESSES[task]} · ${seconds}`;
+    return SUCCESSES[task];
   }
 
   if (code === SIGKILL) {
-    return `Killed, probably out of memory · ${seconds}`;
+    return 'Killed, probably out of memory';
   }
 
   if (!compiled) {
-    return `Compilation failed · ${seconds}`;
+    return 'Compilation failed';
   }
 
-  return task === 'run'
-    ? `Exited with code ${code} · ${seconds}`
-    : `${FAILURES[task]} · ${seconds}`;
+  return task === 'run' ? `Exited with code ${code}` : FAILURES[task];
+}
+
+export function describe(state: RunState, task: Task): string {
+  switch (state.kind) {
+    case 'compiling':
+    case 'connecting':
+      return task === 'clippy' || task === 'format'
+        ? PROGRESS[task]
+        : 'Compiling…';
+    case 'finished':
+      return `${describeOutcome(state, task)} · ${(state.duration / 1000).toFixed(2)} s`;
+    case 'idle':
+      return `Press ${runShortcut} to run`;
+    case 'running':
+      return PROGRESS[task];
+    case 'starting':
+      return 'Starting up, this can take a few seconds…';
+    case 'waiting':
+      return 'Waiting for a turn…';
+  }
 }

@@ -33,7 +33,7 @@ impl Backup {
     block_in_place(|| snippets.export(path))
       .context(error::BackupExport { path })?;
 
-    let mut child = Command::new("curl")
+    Command::new("curl")
       .args(["--aws-sigv4", "aws:amz:auto:s3", "--config", "-"])
       .args(["--fail", "--retry", "3", "--show-error", "--silent"])
       .args(["--upload-file", path.as_str()])
@@ -41,29 +41,9 @@ impl Backup {
         "{url}/snippets-{}.jsonl",
         Timestamp::now().strftime("%d"),
       ))
-      .kill_on_drop(true)
-      .stderr(Stdio::piped())
-      .stdin(Stdio::piped())
-      .stdout(Stdio::null())
-      .spawn()
-      .context(error::CurlSpawn)?;
-
-    child
-      .stdin
-      .take()
-      .unwrap()
-      .write_all(format!("user = \"{credentials}\"\n").as_bytes())
+      .run(format!("user = \"{credentials}\"\n").as_bytes())
       .await
-      .context(error::CurlSpawn)?;
-
-    let output = child.wait_with_output().await.context(error::CurlSpawn)?;
-
-    ensure! {
-      output.status.success(),
-      error::BackupUpload {
-        message: output.stderr.trim_ascii().escape_ascii().to_string(),
-      },
-    }
+      .context(error::BackupUpload)?;
 
     Ok(())
   }

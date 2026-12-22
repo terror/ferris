@@ -37,6 +37,7 @@
     "tailwindcss/no-duplicate-classes": "error",
     "tailwindcss/no-unknown-classes": "error",
     "tailwindcss/no-unnecessary-arbitrary-value": "error",
+    "typescript/consistent-return": "off",
     "typescript/no-unsafe-type-assertion": "off"
   },
   "overrides": [

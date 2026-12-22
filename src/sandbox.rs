@@ -5,8 +5,8 @@ pub(crate) struct Sandbox {
   docker: Arc<Docker>,
   is_healthy: AtomicBool,
   notify: Notify,
-  permits: Semaphore,
-  queue: Semaphore,
+  places: Arc<Semaphore>,
+  runs: Arc<Semaphore>,
   used: Mutex<Instant>,
   warm_limit: NonZeroUsize,
 }
@@ -45,26 +45,34 @@ impl Sandbox {
   }
 
   async fn maintain(self: Arc<Self>) {
+    let mut state = self.survey();
+
     loop {
-      let interval = if self.docker.host.is_idle(self.unused()) {
-        self.containers.lock().unwrap().clear();
-        Self::INTERVAL
-      } else if self.warm_count() < self.warm_limit.get() {
-        match self.start().await {
+      state = match state {
+        PoolState::Failing => {
+          self.pause(Self::RETRY_INTERVAL).await;
+          self.survey()
+        }
+        PoolState::Filling => match self.start().await {
           Ok(container) => {
             self.containers.lock().unwrap().push_back(container);
-            continue;
+            self.survey()
           }
           Err(error) => {
             tracing::error!("{}", error.chain());
-            Self::RETRY_INTERVAL
+            PoolState::Failing
           }
+        },
+        PoolState::Full => {
+          self.pause(Self::INTERVAL).await;
+          self.survey()
         }
-      } else {
-        Self::INTERVAL
+        PoolState::Idle => {
+          self.containers.lock().unwrap().clear();
+          self.pause(Self::INTERVAL).await;
+          self.survey()
+        }
       };
-
-      timeout(interval, self.notify.notified()).await.ok();
     }
   }
 
@@ -89,8 +97,8 @@ impl Sandbox {
       docker: Arc::new(docker),
       is_healthy: AtomicBool::new(true),
       notify: Notify::new(),
-      permits: Semaphore::new(run_limit),
-      queue: Semaphore::new(run_limit + queue_limit),
+      places: Arc::new(Semaphore::new(run_limit + queue_limit)),
+      runs: Arc::new(Semaphore::new(run_limit)),
       used: Mutex::new(Instant::now()),
       warm_limit,
     });
@@ -102,12 +110,14 @@ impl Sandbox {
     sandbox
   }
 
-  pub(crate) async fn permit(
-    &self,
-  ) -> Option<(SemaphorePermit<'_>, SemaphorePermit<'_>)> {
-    let place = self.queue.try_acquire().ok()?;
+  async fn pause(&self, interval: Duration) {
+    timeout(interval, self.notify.notified()).await.ok();
+  }
 
-    Some((place, self.permits.acquire().await.unwrap()))
+  pub(crate) async fn permits(&self) -> Option<[OwnedSemaphorePermit; 2]> {
+    let place = self.places.clone().try_acquire_owned().ok()?;
+
+    Some([place, self.runs.clone().acquire_owned().await.unwrap()])
   }
 
   async fn start(&self) -> Result<Container> {
@@ -118,6 +128,16 @@ impl Sandbox {
       .store(result.is_ok(), atomic::Ordering::Relaxed);
 
     result
+  }
+
+  fn survey(&self) -> PoolState {
+    if self.docker.host.is_idle(self.unused()) {
+      PoolState::Idle
+    } else if self.warm_count() < self.warm_limit.get() {
+      PoolState::Filling
+    } else {
+      PoolState::Full
+    }
   }
 
   pub(crate) fn time_limit(&self) -> Duration {

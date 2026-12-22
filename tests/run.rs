@@ -101,7 +101,7 @@ fn program() {
     "foo\nbar\n",
   );
 
-  assert!(execution.compiled);
+  assert!(execution.compiled());
   assert_eq!(execution.outcome, json!({ "code": 2, "kind": "exit" }));
   assert_eq!(execution.stderr, b"baz\n");
   assert_eq!(execution.stdout, b"foo bar\n");
@@ -111,8 +111,10 @@ fn program() {
 fn queue() {
   let server = Server::with_arguments(&["--run-limit", "0"]);
 
+  let run = json!({ "code": "", "kind": "run", "task": "run" });
+
   assert_eq!(
-    Execution::connect(&server, "run", "", "").read().unwrap(),
+    Execution::connect(&server, &[run]).read().unwrap(),
     Message::text(r#"{"kind":"waiting"}"#),
   );
 }
@@ -159,7 +161,7 @@ fn tasks() {
   ) -> Execution {
     let execution = Execution::new(&Server::with_sandbox(&[]), task, code, "");
 
-    assert_eq!(execution.compiled, compiled);
+    assert_eq!(execution.compiled(), compiled);
     assert_eq!(execution.codes(), codes);
     assert_eq!(execution.outcome, json!({ "code": exit, "kind": "exit" }));
 

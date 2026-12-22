@@ -13,7 +13,7 @@ fn address_in_use() {
     .output()
     .unwrap();
 
-  assert!(!output.status.success());
+  assert_eq!(output.status.code(), Some(1));
 
   assert_eq!(
     String::from_utf8(output.stderr).unwrap(),

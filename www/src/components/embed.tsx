@@ -2,10 +2,12 @@ import type { EditorHandle } from '@/components/editor';
 import { Listing } from '@/components/listing';
 import { Output } from '@/components/output';
 import { Button } from '@/components/ui/button';
+import { useStore } from '@/hooks/use-store';
+import { isActive } from '@/lib/run-state';
 import type { Runner } from '@/lib/runner';
 import { snippetPath } from '@/lib/snippet';
 import { PlayIcon, RotateCcwIcon, SquareIcon } from 'lucide-react';
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 
 const Editor = lazy(async () => {
   const { Editor } = await import('@/components/editor');
@@ -22,10 +24,9 @@ export function Embed({
   original: string;
   runner: Runner;
 }) {
-  const { diagnostics, running, source } = useSyncExternalStore(
-    runner.subscribe,
-    runner.getSnapshot
-  );
+  const { diagnostics, source, state } = useStore(runner);
+
+  const running = isActive(state);
 
   const [code, setCode] = useState(original);
 

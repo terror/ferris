@@ -152,6 +152,16 @@ impl Serve {
 
   const SNIPPET_LIMIT: usize = 512 * 1024;
 
+  async fn bind(&self) -> Result<std::net::TcpListener> {
+    let address = SocketAddr::new(self.address, self.port);
+
+    TcpListener::bind(address)
+      .await
+      .context(error::BindListener { address })?
+      .into_std()
+      .context(error::ListenerIntoStandard)
+  }
+
   async fn create_snippet(
     clients: ClientsExtension,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -198,6 +208,29 @@ impl Serve {
 
   async fn fallback(uri: Uri) -> ServerResult<StaticAsset> {
     StaticAsset::get(uri.path().trim_start_matches('/'))
+  }
+
+  fn handle() -> Result<Handle<SocketAddr>> {
+    let handle = Handle::new();
+
+    {
+      let handle = handle.clone();
+
+      let mut shutting_down = false;
+
+      ctrlc::set_handler(move || {
+        if shutting_down {
+          process::exit(1);
+        }
+
+        handle.graceful_shutdown(Some(Self::SHUTDOWN_TIMEOUT));
+
+        shutting_down = true;
+      })
+      .context(error::SignalHandler)?;
+    }
+
+    Ok(handle)
   }
 
   async fn health(
@@ -261,33 +294,42 @@ impl Serve {
       .block_on(self.serve())
   }
 
+  fn sandbox(self, database: Arc<Database>) -> Result<Arc<Sandbox>> {
+    let host = match self.railway_environment.zip(self.railway_project) {
+      Some((environment, project)) => Host::Railway(Machine::new(
+        self.sandbox_image.clone(),
+        Railway {
+          environment,
+          project,
+        },
+        Usage::new(database, u64::from(self.machine_limit) * 60).context(
+          error::DatabaseInitialize {
+            path: self.database,
+          },
+        )?,
+      )),
+      None => Host::Local,
+    };
+
+    Ok(Sandbox::new(
+      Docker {
+        host,
+        image: self.sandbox_image,
+        runtime: self.sandbox_runtime,
+        time_limit: Duration::from_secs(self.time_limit.into()),
+      },
+      self.queue_limit,
+      self.run_limit,
+      self.warm_limit,
+    ))
+  }
+
   async fn serve(self) -> Result {
-    let handle = Handle::new();
+    let handle = Self::handle()?;
 
-    {
-      let handle = handle.clone();
+    let listener = self.bind().await?;
 
-      let mut shutting_down = false;
-
-      ctrlc::set_handler(move || {
-        if shutting_down {
-          process::exit(1);
-        }
-
-        handle.graceful_shutdown(Some(Self::SHUTDOWN_TIMEOUT));
-
-        shutting_down = true;
-      })
-      .context(error::SignalHandler)?;
-    }
-
-    let address = SocketAddr::new(self.address, self.port);
-
-    let listener = TcpListener::bind(address)
-      .await
-      .context(error::BindListener { address })?
-      .into_std()
-      .context(error::ListenerIntoStandard)?;
+    let address = listener.local_addr().context(error::ListenerAddress)?;
 
     let path = &self.database;
 
@@ -302,58 +344,20 @@ impl Serve {
       .context(error::DatabaseInitialize { path })?,
     );
 
-    if let Some((credentials, url)) =
-      self.backup_credentials.zip(self.backup_url)
-    {
-      tokio::spawn(
-        Backup {
-          credentials,
-          path: path.with_extension("jsonl"),
-          snippets: snippets.clone(),
-          url,
-        }
-        .run(),
-      );
-    }
+    self.spawn_backup(&snippets);
 
-    let host = match self.railway_environment.zip(self.railway_project) {
-      Some((environment, project)) => Host::Railway(Machine::new(
-        environment,
-        self.sandbox_image.clone(),
-        project,
-        Usage::new(database, u64::from(self.machine_limit) * 60)
-          .context(error::DatabaseInitialize { path })?,
-      )),
-      None => Host::Local,
-    };
+    let clients = Clients::new(self.client_address_header.clone());
 
-    println!(
-      "listening on http://{}",
-      listener.local_addr().context(error::ListenerAddress)?,
-    );
+    let sandbox = self.sandbox(database)?;
 
-    let sandbox = Sandbox::new(
-      Docker {
-        host,
-        image: self.sandbox_image,
-        runtime: self.sandbox_runtime,
-        time_limit: Duration::from_secs(self.time_limit.into()),
-      },
-      self.queue_limit,
-      self.run_limit,
-      self.warm_limit,
-    );
+    println!("listening on http://{address}");
 
     axum_server::from_tcp(listener)
       .context(error::Serve)?
       .handle(handle)
       .serve(
-        Self::router(
-          Clients::new(self.client_address_header),
-          sandbox,
-          snippets,
-        )
-        .into_make_service_with_connect_info::<SocketAddr>(),
+        Self::router(clients, sandbox, snippets)
+          .into_make_service_with_connect_info::<SocketAddr>(),
       )
       .await
       .context(error::Serve)
@@ -392,5 +396,21 @@ impl Serve {
       )
         .into_response(),
     )
+  }
+
+  fn spawn_backup(&self, snippets: &Arc<Snippets>) {
+    if let Some((credentials, url)) =
+      self.backup_credentials.clone().zip(self.backup_url.clone())
+    {
+      tokio::spawn(
+        Backup {
+          credentials,
+          path: self.database.with_extension("jsonl"),
+          snippets: snippets.clone(),
+          url,
+        }
+        .run(),
+      );
+    }
   }
 }

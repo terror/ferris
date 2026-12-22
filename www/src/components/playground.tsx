@@ -2,11 +2,13 @@ import { Editor, type EditorHandle } from '@/components/editor';
 import { Header } from '@/components/header';
 import { Output } from '@/components/output';
 import { useShare } from '@/hooks/use-share';
+import { useStore } from '@/hooks/use-store';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
+import { isActive } from '@/lib/run-state';
 import type { Runner, Task } from '@/lib/runner';
 import { createSnippet, embedPath, snippetPath } from '@/lib/snippet';
 import { parseLink } from '@/lib/target';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState } from 'react';
 
 export function Playground({
   draft,
@@ -23,10 +25,9 @@ export function Playground({
   original: string | undefined;
   runner: Runner;
 }) {
-  const { diagnostics, running, source } = useSyncExternalStore(
-    runner.subscribe,
-    runner.getSnapshot
-  );
+  const { diagnostics, source, state } = useStore(runner);
+
+  const running = isActive(state);
 
   const [code, setCode] = useState(() => loadDraft(draft, original));
 

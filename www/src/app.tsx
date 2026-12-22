@@ -1,6 +1,7 @@
+import { useStore } from '@/hooks/use-store';
 import type { Navigation } from '@/lib/navigation';
 import type { Runner } from '@/lib/runner';
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense } from 'react';
 
 const Embed = lazy(async () => {
   const { Embed } = await import('@/components/embed');
@@ -27,37 +28,46 @@ export function App({
   navigation: Navigation;
   runner: Runner;
 }) {
-  const { draft, embedded, id, original, status, version } =
-    useSyncExternalStore(navigation.subscribe, navigation.getSnapshot);
+  const { page, version } = useStore(navigation);
 
-  if (status !== 'ready') {
-    return (
-      <main className='flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center text-sm'>
-        <p>{MESSAGES[status]}</p>
-        {status !== 'loading' && !embedded && (
-          <a className='underline underline-offset-4' href='/'>
-            Start a new one
-          </a>
-        )}
-      </main>
-    );
+  switch (page.kind) {
+    case 'embed':
+      return (
+        <Suspense>
+          <Embed
+            id={page.id}
+            key={version}
+            original={page.original}
+            runner={runner}
+          />
+        </Suspense>
+      );
+    case 'failed':
+    case 'loading':
+    case 'missing':
+      return (
+        <main className='flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center text-sm'>
+          <p>{MESSAGES[page.kind]}</p>
+          {page.kind !== 'loading' && !page.embedded && (
+            <a className='underline underline-offset-4' href='/'>
+              Start a new one
+            </a>
+          )}
+        </main>
+      );
+    case 'playground':
+      return (
+        <Suspense>
+          <Playground
+            draft={page.draft}
+            id={page.id}
+            key={version}
+            onOpen={navigation.open}
+            onShare={navigation.share}
+            original={page.original}
+            runner={runner}
+          />
+        </Suspense>
+      );
   }
-
-  return (
-    <Suspense>
-      {embedded && id !== undefined && original !== undefined ? (
-        <Embed id={id} key={version} original={original} runner={runner} />
-      ) : (
-        <Playground
-          draft={draft}
-          id={id}
-          key={version}
-          onOpen={navigation.open}
-          onShare={navigation.share}
-          original={original}
-          runner={runner}
-        />
-      )}
-    </Suspense>
-  );
 }

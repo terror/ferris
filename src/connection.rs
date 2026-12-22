@@ -17,78 +17,39 @@ impl Connection {
 
   const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-  async fn execute(
-    &mut self,
-    code: String,
-    task: Task,
-  ) -> Result<Option<Completion>> {
-    let rejected = |outcome| {
-      Ok(Some(Completion {
-        execution: None,
-        outcome,
-      }))
+  fn admit(&self) -> Result<RunState> {
+    let Some(connection) = self.client.connect() else {
+      return Ok(Outcome::RateLimited.into());
     };
 
-    let client = self.client.clone();
-
-    let Some(_connection) =
-      client.connect().filter(|_connection| client.charge())
-    else {
-      return rejected(Outcome::RateLimited);
-    };
-
-    let sandbox = self.sandbox.clone();
-
-    if sandbox.is_exhausted()? {
-      return rejected(Outcome::Exhausted);
+    if self.sandbox.is_exhausted()? {
+      return Ok(Outcome::Exhausted.into());
     }
 
-    let permits = async {
-      let permit = client.permit().await;
+    Ok(RunState::Queued {
+      permits: vec![connection],
+    })
+  }
 
-      sandbox.permit().await.map(|permits| (permit, permits))
-    };
+  async fn execute(
+    &mut self,
+    code: &str,
+    task: Task,
+  ) -> Result<Option<Completion>> {
+    let mut state = self.admit()?;
 
-    let Some(permits) = self.wait(permits, r#"{"kind":"waiting"}"#).await
-    else {
-      return Ok(None);
-    };
-
-    let Some(_permits) = permits else {
-      return rejected(Outcome::Busy);
-    };
-
-    let Some(container) = self
-      .wait(sandbox.container(), r#"{"kind":"starting"}"#)
-      .await
-    else {
-      return Ok(None);
-    };
-
-    let mut container = container?;
-
-    self.notify(r#"{"kind":"started"}"#).await;
-
-    let mut recorder = Recorder::new(task);
-
-    let result = timeout(
-      sandbox.time_limit(),
-      self.relay(&code, &mut container, &mut recorder, task),
-    )
-    .await
-    .unwrap_or(Ok(Some(Outcome::Timeout)));
-
-    container.kill().await;
-
-    Ok(result?.map(|outcome| Completion {
-      execution: (task != Task::Format).then(|| {
-        self.executions.insert(Snippet {
-          code,
-          execution: Some(recorder.finish(outcome)),
-        })
-      }),
-      outcome,
-    }))
+    loop {
+      state = match state {
+        RunState::Disconnected => return Ok(None),
+        RunState::Finished(completion) => return Ok(Some(completion)),
+        RunState::Queued { permits } => self.queue(permits).await,
+        RunState::Running {
+          container,
+          permits: _permits,
+        } => self.supervise(code, container, task).await?,
+        RunState::Starting { permits } => self.start(permits).await?,
+      };
+    }
   }
 
   pub(crate) fn new(
@@ -113,8 +74,25 @@ impl Connection {
     }
   }
 
-  async fn notify(&mut self, message: &'static str) {
-    self.socket.send(Message::Text(message.into())).await.ok();
+  async fn queue(
+    &mut self,
+    mut permits: Vec<OwnedSemaphorePermit>,
+  ) -> RunState {
+    let client = self.client.clone();
+
+    let sandbox = self.sandbox.clone();
+
+    let turn = async {
+      permits.push(client.permit().await);
+      permits.extend(sandbox.permits().await?);
+      Some(permits)
+    };
+
+    match self.wait(turn, ServerMessage::Waiting).await {
+      None => RunState::Disconnected,
+      Some(None) => Outcome::Busy.into(),
+      Some(Some(permits)) => RunState::Starting { permits },
+    }
   }
 
   async fn receive(&mut self) -> Option<ClientMessage> {
@@ -149,10 +127,10 @@ impl Connection {
           let message = match event {
             Event::Compiled => {
               recorder.compiled();
-              Message::Text(r#"{"kind":"compiled"}"#.into())
+              ServerMessage::Compiled.into()
             }
             Event::Output(output) => {
-              let message = output.message();
+              let message = Message::from(&output);
 
               if !recorder.record(output) {
                 return Ok(Some(Outcome::OutputLimit));
@@ -194,13 +172,10 @@ impl Connection {
 
     let start = Instant::now();
 
-    let completion = self.execute(code, task).await.unwrap_or_else(|error| {
+    let completion = self.execute(&code, task).await.unwrap_or_else(|error| {
       tracing::error!("{}", error.chain());
 
-      Some(Completion {
-        execution: None,
-        outcome: Outcome::Error,
-      })
+      Some(Outcome::Error.into())
     });
 
     tracing::info!(
@@ -211,10 +186,8 @@ impl Connection {
     );
 
     if let Some(completion) = completion {
-      let message = serde_json::to_string(&completion).unwrap();
-
       timeout(Self::CLOSE_TIMEOUT, async {
-        self.socket.send(Message::Text(message.into())).await.ok();
+        self.send(ServerMessage::Finished(completion)).await;
 
         while let Some(Ok(_)) = self.socket.recv().await {}
       })
@@ -223,10 +196,66 @@ impl Connection {
     }
   }
 
+  async fn send(&mut self, message: ServerMessage) {
+    self.socket.send(message.into()).await.ok();
+  }
+
+  async fn start(
+    &mut self,
+    permits: Vec<OwnedSemaphorePermit>,
+  ) -> Result<RunState> {
+    let sandbox = self.sandbox.clone();
+
+    let Some(container) = self
+      .wait(sandbox.container(), ServerMessage::Starting)
+      .await
+    else {
+      return Ok(RunState::Disconnected);
+    };
+
+    Ok(RunState::Running {
+      container: container?,
+      permits,
+    })
+  }
+
+  async fn supervise(
+    &mut self,
+    code: &str,
+    mut container: Container,
+    task: Task,
+  ) -> Result<RunState> {
+    self.send(ServerMessage::Started).await;
+
+    let mut recorder = Recorder::new(task);
+
+    let result = timeout(
+      self.sandbox.time_limit(),
+      self.relay(code, &mut container, &mut recorder, task),
+    )
+    .await
+    .unwrap_or(Ok(Some(Outcome::Timeout)));
+
+    container.kill().await;
+
+    let Some(outcome) = result? else {
+      return Ok(RunState::Disconnected);
+    };
+
+    let execution = (task != Task::Format).then(|| {
+      self.executions.insert(Snippet {
+        code: code.into(),
+        execution: Some(recorder.finish(outcome)),
+      })
+    });
+
+    Ok(RunState::Finished(Completion { execution, outcome }))
+  }
+
   async fn wait<T>(
     &mut self,
     future: impl Future<Output = T>,
-    notice: &'static str,
+    notice: ServerMessage,
   ) -> Option<T> {
     let mut future = pin!(future);
 
@@ -234,7 +263,7 @@ impl Connection {
       return Some(output);
     }
 
-    self.notify(notice).await;
+    self.send(notice).await;
 
     loop {
       select! {

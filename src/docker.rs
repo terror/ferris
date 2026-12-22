@@ -34,9 +34,8 @@ impl Docker {
       .command()
       .await?
       .args(["kill", name])
-      .output()
-      .await
-      .context(error::DockerSpawn)?;
+      .run(b"")
+      .await?;
 
     Ok(())
   }
@@ -58,11 +57,7 @@ impl Docker {
     let child = command
       .arg(&self.image)
       .arg((self.time_limit + Self::GRACE).as_secs().to_string())
-      .stderr(Stdio::piped())
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .spawn()
-      .context(error::DockerSpawn)?;
+      .start(Stdio::piped())?;
 
     Container::new(child, self.clone(), name).await
   }
@@ -71,11 +66,9 @@ impl Docker {
     let result = self.run().await;
 
     if let Err(error) = &result
-      && let Host::Railway(_machine) = &self.host
+      && self.host.recover().await
     {
       tracing::warn!("{}", error.chain());
-
-      self.host.reset().await;
 
       return self.run().await;
     }

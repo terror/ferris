@@ -8,30 +8,33 @@ socket.addEventListener('open', () => {
   );
 });
 
-const outcome = await new Promise<string>((resolve) => {
+interface Outcome {
+  code?: number;
+  kind: string;
+}
+
+const outcome = await new Promise<Outcome>((resolve) => {
   setTimeout(() => {
-    resolve('no response');
+    resolve({ kind: 'no-response' });
   }, 180_000);
 
   socket.addEventListener('close', () => {
-    resolve('disconnected');
+    resolve({ kind: 'disconnected' });
   });
 
   socket.addEventListener('message', ({ data }) => {
     console.log(data);
 
-    if ('execution' in JSON.parse(data)) {
-      resolve(data);
+    const message = JSON.parse(data);
+
+    if (message.kind === 'finished') {
+      resolve(message.outcome);
     }
   });
 });
 
-const { code, kind } = outcome.startsWith('{')
-  ? JSON.parse(outcome)
-  : { code: undefined, kind: outcome };
-
-if (code !== 0) {
-  console.error(`run failed: ${kind}`);
+if (outcome.code !== 0) {
+  console.error(`run failed: ${outcome.kind}`);
   process.exit(1);
 }
 

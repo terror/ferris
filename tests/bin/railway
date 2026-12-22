@@ -2,22 +2,60 @@
 
 set -eu
 
+machine() {
+  echo "{\"id\":\"foo\",\"name\":\"ferris\",\"status\":\"$1\"}"
+}
+
 case "$*" in
-  'api '*)
-    echo '{"data":{"sandboxes":{"edges":[{"node":{"id":"foo","name":"ferris","status":"SLEEPING"}}]}}}'
+  'api mutation'*sandboxCreate*'"environmentId":"new"'*'"name":"ferris"'*)
+    if test -e destroyed; then
+      echo SLEEPING > status
+    else
+      echo FAILED > status
+    fi
+
+    echo "{\"data\":{\"sandboxCreate\":$(machine CREATING)}}"
     ;;
-  "sandbox exec --environment bar --id foo --project baz -- image='ferris-sandbox'"*)
+  'api mutation'*sandboxDestroy*'"id":"foo"'*)
+    rm status
+
+    touch destroyed
+
+    echo '{"data":{"sandboxDestroy":{"id":"foo"}}}'
+    ;;
+  'api query'*'"environment":"new"'*)
+    if test -e status; then
+      echo "{\"data\":{\"sandboxes\":{\"edges\":[{\"node\":$(machine "$(cat status)")}]}}}"
+    else
+      echo '{"data":{"sandboxes":{"edges":[]}}}'
+    fi
+    ;;
+  'api query'*'"environment":"broken"'*)
+    echo '{"data":null}'
+    ;;
+  'api query'*)
+    echo "{\"data\":{\"sandboxes\":{\"edges\":[{\"node\":$(machine SLEEPING)}]}}}"
+    ;;
+  'sandbox exec --environment '*" --id foo --project baz -- image='ferris-sandbox'"*)
     touch prepared
     ;;
-  'sandbox exec --environment bar --id foo --project baz -- timeout 3600 docker run '*)
+  'sandbox exec --environment '*' --id foo --project baz -- timeout 3600 docker run '*)
     test -e prepared
 
-    sleep 0.5
+    if ! test -e lost; then
+      touch lost
+      echo 'machine lost' >&2
+      exit 1
+    fi
 
     echo ready
 
-    IFS= read -r task
-
-    echo "$task"
+    cat
+    ;;
+  'sandbox exec --environment '*' --id foo --project baz -- timeout 3600 docker kill '*)
+    ;;
+  *)
+    echo "unexpected arguments: $*" >&2
+    exit 1
     ;;
 esac

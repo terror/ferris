@@ -1,9 +1,10 @@
 import { Button } from '@/components/ui/button';
+import { useStore } from '@/hooks/use-store';
 import type { Style } from '@/lib/ansi';
 import type { Runner } from '@/lib/runner';
 import { describe } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 
 function segmentClassName({ bold, dim, italic, underline }: Style): string {
   return cn(
@@ -21,12 +22,11 @@ export function Output({
   className: string;
   runner: Runner;
 }) {
-  const snapshot = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
-
-  const { pending, running, segments, task } = snapshot;
+  const { segments, state, task } = useStore(runner);
 
   const interactive =
-    running && !pending && ['miri', 'run', 'test'].includes(task);
+    ['compiling', 'running'].includes(state.kind) &&
+    ['miri', 'run', 'test'].includes(task);
 
   const [line, setLine] = useState('');
 
@@ -52,7 +52,7 @@ export function Output({
         </pre>
       </div>
       <output className='border-t px-3 py-1.5 text-xs text-muted-foreground'>
-        {describe(snapshot)}
+        {describe(state, task)}
       </output>
       <form
         className='flex items-center gap-2 border-t px-3 py-1.5'

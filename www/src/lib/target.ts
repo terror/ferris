@@ -6,6 +6,8 @@ type Target =
   | { id: string; kind: 'gist' }
   | { kind: 'draft' };
 
+export type RemoteTarget = Exclude<Target, { kind: 'draft' }>;
+
 interface Gist {
   files: Record<
     string,
@@ -13,7 +15,7 @@ interface Gist {
   >;
 }
 
-export function draftKey(target: Target): string | undefined {
+export function draftKey(target: RemoteTarget): string {
   switch (target.kind) {
     case 'code':
       return `code-${target.code}`;
@@ -21,8 +23,6 @@ export function draftKey(target: Target): string | undefined {
       return `gist-${target.id}`;
     case 'snippet':
       return target.id;
-    default:
-      return undefined;
   }
 }
 
@@ -49,13 +49,16 @@ async function loadGist(id: string): Promise<Snippet | undefined> {
 }
 
 export async function loadTarget(
-  target: Exclude<Target, { kind: 'draft' }>
+  target: RemoteTarget
 ): Promise<Snippet | undefined> {
-  if (target.kind === 'code') {
-    return { code: target.code, execution: null };
+  switch (target.kind) {
+    case 'code':
+      return { code: target.code, execution: null };
+    case 'gist':
+      return loadGist(target.id);
+    case 'snippet':
+      return loadSnippet(target.id);
   }
-
-  return target.kind === 'gist' ? loadGist(target.id) : loadSnippet(target.id);
 }
 
 export function parseLink(text: string): string | undefined {

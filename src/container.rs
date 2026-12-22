@@ -90,7 +90,7 @@ impl Container {
       docker,
       events: VecDeque::new(),
       name,
-      parser: StderrParser::default(),
+      parser: StderrParser::new(),
       stdin: Some(sender),
       stdout: Some(stdout),
     })

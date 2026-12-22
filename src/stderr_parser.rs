@@ -1,52 +1,63 @@
 use super::*;
 
-#[derive(Default)]
-pub(crate) struct StderrParser {
-  buffer: Vec<u8>,
-  compiled: bool,
+pub(crate) enum StderrParser {
+  Compiling { buffer: Vec<u8> },
+  Running,
 }
 
 impl StderrParser {
   const COMPILED: &[u8] = b"compiled\n";
 
   pub(crate) fn finish(&mut self) -> Option<Event> {
-    (!self.buffer.is_empty()).then(|| {
-      Event::Output(Output {
-        data: mem::take(&mut self.buffer),
-        stream: Stream::Stderr,
-      })
-    })
+    match mem::replace(self, Self::Running) {
+      Self::Compiling { buffer } => Self::stderr(buffer),
+      Self::Running => None,
+    }
+  }
+
+  fn line(data: Vec<u8>) -> Event {
+    let stream = if data.starts_with(b"{") {
+      Stream::Diagnostic
+    } else {
+      Stream::Stderr
+    };
+
+    Event::Output(Output { data, stream })
+  }
+
+  pub(crate) fn new() -> Self {
+    Self::Compiling { buffer: Vec::new() }
   }
 
   pub(crate) fn parse(&mut self, data: &[u8]) -> Vec<Event> {
-    self.buffer.extend(data);
+    let Self::Compiling { buffer } = self else {
+      return Self::stderr(data.into()).into_iter().collect();
+    };
+
+    buffer.extend(data);
 
     let mut events = Vec::new();
 
-    while !self.compiled
-      && let Some(end) = self.buffer.iter().position(|byte| *byte == b'\n')
-    {
-      let line = self.buffer.drain(..=end).collect::<Vec<u8>>();
+    while let Some(end) = buffer.iter().position(|byte| *byte == b'\n') {
+      let line = buffer.drain(..=end).collect::<Vec<u8>>();
 
       if line == Self::COMPILED {
-        self.compiled = true;
         events.push(Event::Compiled);
-      } else {
-        let stream = if line.starts_with(b"{") {
-          Stream::Diagnostic
-        } else {
-          Stream::Stderr
-        };
-
-        events.push(Event::Output(Output { data: line, stream }));
+        events.extend(self.finish());
+        return events;
       }
-    }
 
-    if self.compiled {
-      events.extend(self.finish());
+      events.push(Self::line(line));
     }
 
     events
+  }
+
+  fn stderr(data: Vec<u8>) -> Option<Event> {
+    (!data.is_empty()).then_some(Event::Output(Output {
+      data,
+      stream: Stream::Stderr,
+    }))
   }
 }
 
@@ -63,7 +74,7 @@ mod tests {
 
   #[test]
   fn parse() {
-    let mut parser = StderrParser::default();
+    let mut parser = StderrParser::new();
 
     assert_eq!(parser.parse(b"{\"foo\""), []);
 
@@ -87,7 +98,7 @@ mod tests {
 
   #[test]
   fn unterminated_line() {
-    let mut parser = StderrParser::default();
+    let mut parser = StderrParser::new();
 
     assert_eq!(parser.parse(b"foo"), []);
     assert_eq!(parser.finish(), Some(output("foo", Stream::Stderr)));

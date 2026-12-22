@@ -15,16 +15,21 @@ pub(crate) enum Error {
     path: Utf8PathBuf,
     source: ServerError,
   },
-  #[snafu(display("failed to upload backup: {message}"))]
+  #[snafu(display("failed to upload backup"))]
   BackupUpload {
     backtrace: Option<Backtrace>,
-    message: String,
+    source: CommandError,
   },
   #[snafu(display("failed to bind listener to `{address}`"))]
   BindListener {
     address: SocketAddr,
     backtrace: Option<Backtrace>,
     source: io::Error,
+  },
+  #[snafu(transparent)]
+  Command {
+    backtrace: Option<Backtrace>,
+    source: CommandError,
   },
   #[snafu(display("failed to read container output"))]
   ContainerRead {
@@ -43,11 +48,6 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: io::Error,
   },
-  #[snafu(display("failed to run `curl`"))]
-  CurlSpawn {
-    backtrace: Option<Backtrace>,
-    source: io::Error,
-  },
   #[snafu(display("failed to initialize database at `{path}`"))]
   DatabaseInitialize {
     backtrace: Option<Backtrace>,
@@ -59,11 +59,6 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     path: Utf8PathBuf,
     source: redb::DatabaseError,
-  },
-  #[snafu(display("failed to run `docker`"))]
-  DockerSpawn {
-    backtrace: Option<Backtrace>,
-    source: io::Error,
   },
   #[snafu(display("failed to get listener address"))]
   ListenerAddress {
@@ -82,23 +77,11 @@ pub(crate) enum Error {
     backtrace: Option<Backtrace>,
     source: ServerError,
   },
-  #[snafu(display("`railway` failed: {message}"))]
-  Railway {
-    backtrace: Option<Backtrace>,
-    message: String,
-  },
   #[snafu(display("failed to parse Railway API response"))]
   RailwayResponse {
     backtrace: Option<Backtrace>,
     source: serde_json::Error,
   },
-  #[snafu(display("failed to run `railway`"))]
-  RailwaySpawn {
-    backtrace: Option<Backtrace>,
-    source: io::Error,
-  },
-  #[snafu(display("`railway` timed out"))]
-  RailwayTimeout { backtrace: Option<Backtrace> },
   #[snafu(display("failed to start async runtime"))]
   Runtime {
     backtrace: Option<Backtrace>,

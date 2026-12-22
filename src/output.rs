@@ -8,13 +8,13 @@ pub(crate) struct Output {
   pub(crate) stream: Stream,
 }
 
-impl Output {
-  pub(crate) fn message(&self) -> Message {
-    let mut frame = Vec::with_capacity(self.data.len() + 1);
+impl From<&Output> for Message {
+  fn from(Output { data, stream }: &Output) -> Self {
+    let mut frame = Vec::with_capacity(data.len() + 1);
 
-    frame.push(self.stream as u8);
-    frame.extend(&self.data);
+    frame.push(*stream as u8);
+    frame.extend(data);
 
-    Message::Binary(frame.into())
+    Self::Binary(frame.into())
   }
 }

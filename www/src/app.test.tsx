@@ -89,8 +89,15 @@ test('programs can be run, given input, stopped, and formatted', async () => {
 
         if (value.task === 'format') {
           socket.send(new TextEncoder().encode('\u0000formatted'));
-          socket.send(JSON.stringify({ code: 0, kind: 'exit' }));
+          socket.send(
+            JSON.stringify({
+              execution: null,
+              kind: 'finished',
+              outcome: { code: 0, kind: 'exit' },
+            })
+          );
         } else if (value.kind === 'run') {
+          socket.send(JSON.stringify({ kind: 'started' }));
           socket.send(
             new TextEncoder().encode(
               `\u0002${JSON.stringify({ children: [], code: null, level: 'warning', message: 'bob', rendered: 'bob\n', spans: [] })}`
@@ -99,7 +106,13 @@ test('programs can be run, given input, stopped, and formatted', async () => {
           socket.send(JSON.stringify({ kind: 'compiled' }));
           socket.send(new TextEncoder().encode('\u0000bar\n'));
         } else if (value.kind === 'eof') {
-          socket.send(JSON.stringify({ code: 2, kind: 'exit' }));
+          socket.send(
+            JSON.stringify({
+              execution: 'bob',
+              kind: 'finished',
+              outcome: { code: 2, kind: 'exit' },
+            })
+          );
         }
       },
     },
@@ -170,7 +183,11 @@ test('snippets can be shared, edited, reset, and reopened', async () => {
       message(socket) {
         socket.send(new TextEncoder().encode('\u0000bar\n'));
         socket.send(
-          JSON.stringify({ code: 0, execution: 'bob', kind: 'exit' })
+          JSON.stringify({
+            execution: 'bob',
+            kind: 'finished',
+            outcome: { code: 0, kind: 'exit' },
+          })
         );
       },
     },

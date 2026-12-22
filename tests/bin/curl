@@ -1,0 +1,10 @@
+#!/bin/sh
+
+set -eu
+
+{
+  echo "$*"
+  cat - "${11}"
+} > "${11}.part"
+
+mv "${11}.part" "${11}.uploaded"

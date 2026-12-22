@@ -1,8 +1,8 @@
 use super::*;
 
 pub(crate) struct Client {
-  connections: Semaphore,
-  runs: Semaphore,
+  connections: Arc<Semaphore>,
+  runs: Arc<Semaphore>,
   throttle: Mutex<Throttle>,
 }
 
@@ -15,8 +15,10 @@ impl Client {
     self.throttle.lock().unwrap().charge(Instant::now())
   }
 
-  pub(crate) fn connect(&self) -> Option<SemaphorePermit<'_>> {
-    self.connections.try_acquire().ok()
+  pub(crate) fn connect(&self) -> Option<OwnedSemaphorePermit> {
+    let permit = self.connections.clone().try_acquire_owned().ok()?;
+
+    self.charge().then_some(permit)
   }
 
   pub(crate) fn is_idle(&self) -> bool {
@@ -25,13 +27,31 @@ impl Client {
 
   pub(crate) fn new() -> Self {
     Self {
-      connections: Semaphore::new(Self::CONNECTION_LIMIT),
-      runs: Semaphore::new(Self::RUN_LIMIT),
+      connections: Arc::new(Semaphore::new(Self::CONNECTION_LIMIT)),
+      runs: Arc::new(Semaphore::new(Self::RUN_LIMIT)),
       throttle: Mutex::new(Throttle::new(Instant::now())),
     }
   }
 
-  pub(crate) async fn permit(&self) -> SemaphorePermit<'_> {
-    self.runs.acquire().await.unwrap()
+  pub(crate) async fn permit(&self) -> OwnedSemaphorePermit {
+    self.runs.clone().acquire_owned().await.unwrap()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn connection_limit() {
+    let client = Client::new();
+
+    let connections = iter::from_fn(|| client.connect()).collect::<Vec<_>>();
+
+    assert_eq!(connections.len(), Client::CONNECTION_LIMIT);
+
+    drop(connections);
+
+    assert!(client.connect().is_some());
   }
 }

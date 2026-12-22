@@ -1,11 +1,13 @@
 use super::*;
 
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+#[derive(Default)]
 pub(crate) struct Execution {
-  pub(crate) compiled: bool,
   pub(crate) diagnostics: Vec<Value>,
   pub(crate) id: Value,
   pub(crate) outcome: Value,
-  pub(crate) starting: bool,
+  pub(crate) stages: Vec<String>,
   pub(crate) stderr: Vec<u8>,
   pub(crate) stdout: Vec<u8>,
 }
@@ -19,21 +21,16 @@ impl Execution {
       .collect()
   }
 
-  pub(crate) fn connect(
-    server: &Server,
-    task: &str,
-    code: &str,
-    stdin: &str,
-  ) -> WebSocket<MaybeTlsStream<TcpStream>> {
+  pub(crate) fn compiled(&self) -> bool {
+    self.stages.last().is_some_and(|stage| stage == "compiled")
+  }
+
+  pub(crate) fn connect(server: &Server, messages: &[Value]) -> Socket {
     let (mut socket, _response) =
       tungstenite::connect(format!("ws://{}/api/run", server.address()))
         .unwrap();
 
-    for message in [
-      json!({ "code": code, "kind": "run", "task": task }),
-      json!({ "data": stdin, "kind": "stdin" }),
-      json!({ "kind": "eof" }),
-    ] {
+    for message in messages {
       socket.send(Message::text(message.to_string())).unwrap();
     }
 
@@ -46,17 +43,18 @@ impl Execution {
     code: &str,
     stdin: &str,
   ) -> Self {
-    let mut socket = Self::connect(server, task, code, stdin);
+    Self::read(Self::connect(
+      server,
+      &[
+        json!({ "code": code, "kind": "run", "task": task }),
+        json!({ "data": stdin, "kind": "stdin" }),
+        json!({ "kind": "eof" }),
+      ],
+    ))
+  }
 
-    let mut execution = Self {
-      compiled: false,
-      diagnostics: Vec::new(),
-      id: Value::Null,
-      outcome: Value::Null,
-      starting: false,
-      stderr: Vec::new(),
-      stdout: Vec::new(),
-    };
+  pub(crate) fn read(mut socket: Socket) -> Self {
+    let mut execution = Self::default();
 
     loop {
       match socket.read().unwrap() {
@@ -71,19 +69,15 @@ impl Execution {
         Message::Text(text) => {
           let mut message = serde_json::from_str::<Value>(&text).unwrap();
 
-          if message == json!({ "kind": "compiled" }) {
-            execution.compiled = true;
-          } else if message == json!({ "kind": "starting" }) {
-            execution.starting = true;
-          } else if message != json!({ "kind": "started" }) {
-            execution.id = message
-              .as_object_mut()
-              .unwrap()
-              .remove("execution")
-              .unwrap();
-            execution.outcome = message;
+          let kind = message["kind"].as_str().unwrap();
+
+          if kind == "finished" {
+            execution.id = message["execution"].take();
+            execution.outcome = message["outcome"].take();
             return execution;
           }
+
+          execution.stages.push(kind.into());
         }
         message => panic!("unexpected message {message:?}"),
       }

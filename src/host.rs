@@ -34,10 +34,13 @@ impl Host {
     }
   }
 
-  pub(crate) async fn reset(&self) {
+  pub(crate) async fn recover(&self) -> bool {
     match self {
-      Self::Local => {}
-      Self::Railway(machine) => machine.reset().await,
+      Self::Local => false,
+      Self::Railway(machine) => {
+        machine.reset().await;
+        true
+      }
     }
   }
 }

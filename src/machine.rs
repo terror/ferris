@@ -1,27 +1,14 @@
 use super::*;
 
 pub(crate) struct Machine {
-  environment: String,
-  id: tokio::sync::Mutex<Option<String>>,
   image: String,
-  project: String,
+  railway: Railway,
+  state: tokio::sync::Mutex<MachineState>,
   usage: Usage,
 }
 
 impl Machine {
-  const CREATE: &str = "mutation($input: SandboxCreateInput!) { \
-    sandboxCreate(input: $input) { id } }";
-
-  const DESTROY: &str = "mutation($environment: String!, $id: String!) { \
-    sandboxDestroy(environmentId: $environment, id: $id) { id } }";
-
-  const FIND: &str = "query($environment: String!) { \
-    sandboxes(environmentId: $environment, active: true) { \
-    edges { node { id name status } } } }";
-
   pub(crate) const IDLE_LIMIT: Duration = Duration::from_mins(5);
-
-  const LIMIT: Duration = Duration::from_mins(5);
 
   const NAME: &str = "ferris";
 
@@ -46,109 +33,54 @@ impl Machine {
 
   const SLEEP_LIMIT: Duration = Duration::from_mins(1);
 
-  async fn api(&self, query: &str, variables: Value) -> Result<Value> {
-    let output = Self::output(
-      Command::new("railway")
-        .args(["api", query, "--compact", "--variables"])
-        .arg(variables.to_string()),
-    )
-    .await?;
-
-    serde_json::from_slice(&output).context(error::RailwayResponse)
-  }
-
   pub(crate) async fn command(&self) -> Result<Command> {
-    let mut command = self.exec(&self.id().await?);
+    let mut command = self.railway.exec(&self.id().await?);
 
     command.args(["timeout", Self::SESSION_LIMIT, "docker"]);
 
     Ok(command)
   }
 
-  fn exec(&self, id: &str) -> Command {
-    let mut command = Command::new("railway");
-
-    command
-      .args(["sandbox", "exec", "--environment", &self.environment])
-      .args(["--id", id, "--project", &self.project, "--"]);
-
-    command
-  }
-
-  async fn find(&self) -> Result<Option<(String, String)>> {
-    let response = self
-      .api(Self::FIND, json!({ "environment": self.environment }))
-      .await?;
-
-    Ok(
-      response["data"]["sandboxes"]["edges"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|edge| &edge["node"])
-        .find(|node| node["name"] == Self::NAME)
-        .and_then(|node| {
-          Some((node["id"].as_str()?.into(), node["status"].as_str()?.into()))
-        }),
-    )
-  }
-
   async fn id(&self) -> Result<String> {
-    let mut id = self.id.lock().await;
+    let mut state = self.state.lock().await;
 
-    if let Some(id) = &*id {
-      return Ok(id.clone());
+    match &*state {
+      MachineState::Ready { id } => Ok(id.clone()),
+      MachineState::Unresolved => {
+        let id = self.resolve().await?;
+
+        self.prepare(&id).await?;
+
+        *state = MachineState::Ready { id: id.clone() };
+
+        Ok(id)
+      }
     }
-
-    let resolved = self.resolve().await?;
-
-    self.prepare(&resolved).await?;
-
-    *id = Some(resolved.clone());
-
-    Ok(resolved)
   }
 
   pub(crate) fn is_exhausted(&self) -> ServerResult<bool> {
     self.usage.is_exhausted()
   }
 
-  pub(crate) fn new(
-    environment: String,
-    image: String,
-    project: String,
-    usage: Usage,
-  ) -> Self {
+  pub(crate) fn new(image: String, railway: Railway, usage: Usage) -> Self {
     Self {
-      environment,
-      id: tokio::sync::Mutex::new(None),
       image,
-      project,
+      railway,
+      state: tokio::sync::Mutex::new(MachineState::Unresolved),
       usage,
     }
   }
 
-  async fn output(command: &mut Command) -> Result<Vec<u8>> {
-    let output = timeout(Self::LIMIT, command.kill_on_drop(true).output())
-      .await
-      .ok()
-      .context(error::RailwayTimeout)?
-      .context(error::RailwaySpawn)?;
+  async fn poll(&self) -> Result<Option<Instance>> {
+    sleep(Self::POLL_INTERVAL).await;
 
-    ensure! {
-      output.status.success(),
-      error::Railway {
-        message: output.stderr.trim_ascii().escape_ascii().to_string(),
-      },
-    }
-
-    Ok(output.stdout)
+    self.railway.find(Self::NAME).await
   }
 
   async fn prepare(&self, id: &str) -> Result {
     let script = format!("image='{}'\n{}", self.image, Self::PREPARE);
 
-    Self::output(self.exec(id).arg(script)).await?;
+    self.railway.exec(id).arg(script).run(b"").await?;
 
     Ok(())
   }
@@ -162,43 +94,29 @@ impl Machine {
   }
 
   pub(crate) async fn reset(&self) {
-    *self.id.lock().await = None;
+    *self.state.lock().await = MachineState::Unresolved;
   }
 
   async fn resolve(&self) -> Result<String> {
-    for _ in 0..Self::POLL_LIMIT {
-      match self.find().await? {
-        None => {
-          self
-            .api(
-              Self::CREATE,
-              json!({
-                "input": {
-                  "destroyAfterIdleMinutes": 0,
-                  "environmentId": self.environment,
-                  "name": Self::NAME,
-                  "resources": { "cpu": 2, "memoryGB": 2 },
-                  "sleepAfterIdleMinutes": Self::SLEEP_LIMIT.as_secs() / 60,
-                },
-              }),
-            )
-            .await?;
-        }
-        Some((id, status)) => match status.as_str() {
-          "FAILED" => {
-            self
-              .api(
-                Self::DESTROY,
-                json!({ "environment": self.environment, "id": id }),
-              )
-              .await?;
-          }
-          "RUNNING" | "SLEEPING" => return Ok(id),
-          _ => {}
-        },
-      }
+    let mut instance = self.railway.find(Self::NAME).await?;
 
-      sleep(Self::POLL_INTERVAL).await;
+    for _ in 0..Self::POLL_LIMIT {
+      instance = match instance {
+        None => Some(self.railway.create(Self::NAME, Self::SLEEP_LIMIT).await?),
+        Some(instance) => match instance.status {
+          InstanceStatus::Creating => self.poll().await?.or(Some(instance)),
+          InstanceStatus::Destroyed | InstanceStatus::Destroying => {
+            self.poll().await?
+          }
+          InstanceStatus::Failed => {
+            self.railway.destroy(&instance.id).await?;
+            self.poll().await?
+          }
+          InstanceStatus::Running | InstanceStatus::Sleeping => {
+            return Ok(instance.id);
+          }
+        },
+      };
     }
 
     Err(error::MachineStart.build())

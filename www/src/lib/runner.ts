@@ -1,22 +1,14 @@
 import { AnsiParser, type Segment } from '@/lib/ansi';
 import type { CompilerDiagnostic } from '@/lib/diagnostics';
+import {
+  advance,
+  type Outcome,
+  type RunEvent,
+  type RunState,
+} from '@/lib/run-state';
 import { Store } from '@/lib/store';
 
 const STREAMS = ['stdout', 'stderr', 'diagnostic'] as const;
-
-export type Outcome =
-  | { code: number; kind: 'exit' }
-  | {
-      kind:
-        | 'busy'
-        | 'disconnected'
-        | 'error'
-        | 'exhausted'
-        | 'output-limit'
-        | 'rate-limited'
-        | 'stopped'
-        | 'timeout';
-    };
 
 export type Task =
   | 'assembly'
@@ -42,27 +34,23 @@ export interface Execution {
   task: Task;
 }
 
+type ServerMessage =
+  | Exclude<RunEvent, { kind: 'finished' }>
+  | { execution: string | null; kind: 'finished'; outcome: Outcome };
+
 interface Snapshot {
-  compiled: boolean;
   diagnostics: CompilerDiagnostic[];
-  duration: number;
-  outcome: Outcome | undefined;
-  pending: 'starting' | 'waiting' | undefined;
-  running: boolean;
   segments: Segment[];
   source: string;
+  state: RunState;
   task: Task;
 }
 
 const IDLE: Snapshot = {
-  compiled: false,
   diagnostics: [],
-  duration: 0,
-  outcome: undefined,
-  pending: undefined,
-  running: false,
   segments: [],
   source: '',
+  state: { kind: 'idle' },
   task: 'run',
 };
 
@@ -88,10 +76,14 @@ export class Runner extends Store<Snapshot> {
 
   private socket: WebSocket | undefined;
 
-  private started = 0;
-
   constructor(private readonly url: string) {
     super(IDLE);
+  }
+
+  private advance(event: RunEvent): void {
+    this.update({
+      state: advance(this.snapshot.state, event, performance.now()),
+    });
   }
 
   private append(added: Segment[]): void {
@@ -125,19 +117,18 @@ export class Runner extends Store<Snapshot> {
   readonly executionOf = (code: string): string | null =>
     this.snapshot.source === code ? this.execution : null;
 
-  private finish(outcome: Outcome): void {
+  private disconnect(): void {
     const { socket } = this;
 
     this.socket = undefined;
 
     socket?.close();
+  }
 
-    this.update({
-      duration: performance.now() - this.started,
-      outcome,
-      pending: undefined,
-      running: false,
-    });
+  private finish(outcome: Outcome): void {
+    this.disconnect();
+
+    this.advance({ kind: 'finished', outcome });
   }
 
   readonly format = (
@@ -179,11 +170,7 @@ export class Runner extends Store<Snapshot> {
   };
 
   readonly restore = (code: string, execution: Execution | null): void => {
-    const { socket } = this;
-
-    this.socket = undefined;
-
-    socket?.close();
+    this.disconnect();
 
     this.execution = null;
 
@@ -201,7 +188,10 @@ export class Runner extends Store<Snapshot> {
         );
       }
 
-      this.update({ compiled, duration, outcome, task });
+      this.update({
+        state: { compiled, duration, kind: 'finished', outcome },
+        task,
+      });
     }
   };
 
@@ -292,30 +282,14 @@ export class Runner extends Store<Snapshot> {
           return;
         }
 
-        const message = JSON.parse(data) as
-          | (Outcome & { execution: string | null })
-          | { kind: 'compiled' }
-          | { kind: 'started' }
-          | { kind: 'starting' }
-          | { kind: 'waiting' };
+        const message = JSON.parse(data) as ServerMessage;
 
-        if (message.kind === 'compiled') {
-          this.update({ compiled: true });
+        if (message.kind !== 'finished') {
+          this.advance(message);
           return;
         }
 
-        if (message.kind === 'started') {
-          this.started = performance.now();
-          this.update({ pending: undefined });
-          return;
-        }
-
-        if (message.kind === 'starting' || message.kind === 'waiting') {
-          this.update({ pending: message.kind });
-          return;
-        }
-
-        const { execution, ...outcome } = message;
+        const { execution, outcome } = message;
 
         if (task !== 'format') {
           this.execution = execution;
@@ -335,9 +309,10 @@ export class Runner extends Store<Snapshot> {
 
     this.socket = socket;
 
-    this.started = performance.now();
-
-    this.update({ compiled: false, outcome: undefined, running: true, task });
+    this.update({
+      state: { kind: 'connecting', since: performance.now() },
+      task,
+    });
   }
 
   readonly stop = (): void => {
