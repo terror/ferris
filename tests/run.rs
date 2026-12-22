@@ -49,6 +49,28 @@ fn limits() {
     );
   }
 
+  case(
+    r#"
+      fn main() {
+        if std::env::args().count() > 1 {
+          std::thread::park();
+        }
+
+        while std::process::Command::new("/proc/self/exe").arg("foo").spawn().is_ok() {}
+
+        std::process::exit(
+          std::io::copy(
+            &mut std::io::repeat(0),
+            &mut std::fs::File::create("/tmp/foo").unwrap(),
+          )
+          .unwrap_err()
+          .raw_os_error()
+          .unwrap(),
+        );
+      }
+    "#,
+    json!({ "code": 28, "kind": "exit" }),
+  );
   case("fn main() { loop {} }", json!({ "kind": "timeout" }));
   case(
     r#"fn main() { loop { println!("foo"); } }"#,
@@ -82,6 +104,19 @@ fn program() {
   assert_eq!(execution.outcome, json!({ "code": 2, "kind": "exit" }));
   assert_eq!(execution.stderr, b"baz\n");
   assert_eq!(execution.stdout, b"foo bar\n");
+}
+
+#[test]
+fn rate_limited() {
+  let server = Server::with_arguments(&["--run-limit", "0"]);
+
+  let run = || Execution::new(&server, "run", "", "").outcome;
+
+  for _ in 0..20 {
+    assert_eq!(run(), json!({ "kind": "busy" }));
+  }
+
+  assert_eq!(run(), json!({ "kind": "rate-limited" }));
 }
 
 #[test]

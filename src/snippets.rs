@@ -4,6 +4,8 @@ const SNIPPETS: TableDefinition<&str, &[u8]> = TableDefinition::new("snippets");
 
 pub(crate) struct Snippets {
   database: Database,
+  limit: u64,
+  size: AtomicU64,
 }
 
 impl Snippets {
@@ -19,20 +21,17 @@ impl Snippets {
       .context(server_error::SnippetNotFound { id })
   }
 
-  fn initialize(&self) -> ServerResult {
-    let transaction = self.database.begin_write()?;
-
-    transaction.open_table(SNIPPETS)?;
-
-    transaction.commit()?;
-
-    Ok(())
-  }
-
   pub(crate) fn insert(&self, snippet: &Snippet) -> ServerResult<String> {
     let id = Alphanumeric.sample_string(&mut rand::rng(), Self::ID_LENGTH);
 
     let value = serde_json::to_vec(snippet).unwrap();
+
+    let size = value.len() as u64;
+
+    ensure! {
+      self.size.load(atomic::Ordering::Relaxed) + size <= self.limit,
+      server_error::StorageFull,
+    }
 
     let transaction = self.database.begin_write()?;
 
@@ -42,18 +41,37 @@ impl Snippets {
 
     transaction.commit()?;
 
+    self.size.fetch_add(size, atomic::Ordering::Relaxed);
+
     Ok(id)
   }
 
-  pub(crate) fn open(path: &Utf8Path) -> Result<Self> {
-    let snippets = Self {
-      database: Database::create(path).context(error::DatabaseOpen { path })?,
-    };
+  fn measure(database: &Database) -> ServerResult<u64> {
+    let transaction = database.begin_write()?;
 
-    snippets
-      .initialize()
-      .context(error::DatabaseInitialize { path })?;
+    let size = transaction.open_table(SNIPPETS)?.iter()?.try_fold(
+      0,
+      |size, entry| {
+        entry.map(|(_id, snippet)| size + snippet.value().len() as u64)
+      },
+    )?;
 
-    Ok(snippets)
+    transaction.commit()?;
+
+    Ok(size)
+  }
+
+  pub(crate) fn open(path: &Utf8Path, limit: u64) -> Result<Self> {
+    let database =
+      Database::create(path).context(error::DatabaseOpen { path })?;
+
+    let size =
+      Self::measure(&database).context(error::DatabaseInitialize { path })?;
+
+    Ok(Self {
+      database,
+      limit,
+      size: AtomicU64::new(size),
+    })
   }
 }

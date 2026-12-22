@@ -3,7 +3,7 @@ use {
   super::*,
   axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Request, WebSocketUpgrade},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, WebSocketUpgrade},
     http::{HeaderValue, Uri},
     middleware::{self, Next},
     routing::{get, post},
@@ -17,6 +17,7 @@ use {
 
 mod static_asset;
 
+type ClientsExtension = Extension<Arc<Clients>>;
 type ExecutionsExtension = Extension<Arc<Executions>>;
 type SandboxExtension = Extension<Arc<Sandbox>>;
 type SnippetsExtension = Extension<Arc<Snippets>>;
@@ -30,6 +31,13 @@ pub(crate) struct Serve {
     long
   )]
   address: IpAddr,
+  #[arg(
+    env = "FERRIS_CLIENT_ADDRESS_HEADER",
+    help = "Read client addresses from <HEADER>, which a trusted proxy must set",
+    long,
+    value_name = "HEADER"
+  )]
+  client_address_header: Option<HeaderName>,
   #[arg(
     default_value = "ferris.redb",
     env = "FERRIS_DATABASE",
@@ -64,6 +72,14 @@ pub(crate) struct Serve {
   )]
   sandbox_runtime: Option<String>,
   #[arg(
+    default_value_t = 1024,
+    env = "FERRIS_STORAGE_LIMIT",
+    help = "Stop saving snippets once they take up <MEBIBYTES>",
+    long,
+    value_name = "MEBIBYTES"
+  )]
+  storage_limit: u32,
+  #[arg(
     default_value_t = 30,
     env = "FERRIS_TIME_LIMIT",
     help = "Stop runs after <SECONDS>",
@@ -89,10 +105,18 @@ impl Serve {
   const SNIPPET_LIMIT: usize = 512 * 1024;
 
   async fn create_snippet(
+    clients: ClientsExtension,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     executions: ExecutionsExtension,
+    headers: HeaderMap,
     snippets: SnippetsExtension,
     Json(SnippetRequest { code, execution }): Json<SnippetRequest>,
   ) -> ServerResult<String> {
+    ensure! {
+      clients.get(&headers, peer.ip()).charge(),
+      server_error::RateLimited,
+    }
+
     let snippet = match execution {
       None => Arc::new(Snippet {
         code,
@@ -108,13 +132,20 @@ impl Serve {
   }
 
   async fn execute(
+    clients: ClientsExtension,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(executions): ExecutionsExtension,
     Extension(sandbox): SandboxExtension,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
   ) -> Response {
+    let client = clients.get(&headers, peer.ip());
+
     upgrade
       .max_message_size(Self::MESSAGE_LIMIT)
-      .on_upgrade(|socket| Connection::new(executions, sandbox, socket).run())
+      .on_upgrade(|socket| {
+        Connection::new(client, executions, sandbox, socket).run()
+      })
   }
 
   async fn fallback(uri: Uri) -> ServerResult<StaticAsset> {
@@ -141,7 +172,7 @@ impl Serve {
     response
   }
 
-  fn router(sandbox: Arc<Sandbox>, snippets: Arc<Snippets>) -> Router {
+  fn router(clients: Clients, sandbox: Sandbox, snippets: Snippets) -> Router {
     Router::new()
       .route("/api/run", get(Self::execute))
       .route(
@@ -155,9 +186,10 @@ impl Serve {
       .route("/s/{id}", get(Self::shared))
       .fallback(Self::fallback)
       .layer(middleware::from_fn(Self::log_layer))
+      .layer(Extension(Arc::new(clients)))
       .layer(Extension(Arc::new(Executions::default())))
-      .layer(Extension(sandbox))
-      .layer(Extension(snippets))
+      .layer(Extension(Arc::new(sandbox)))
+      .layer(Extension(Arc::new(snippets)))
       .layer(CompressionLayer::new())
       .layer(SetResponseHeaderLayer::overriding(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -201,7 +233,10 @@ impl Serve {
       .into_std()
       .context(error::ListenerIntoStandard)?;
 
-    let snippets = Snippets::open(&self.database)?;
+    let snippets = Snippets::open(
+      &self.database,
+      u64::from(self.storage_limit) * 1024 * 1024,
+    )?;
 
     println!(
       "listening on http://{}",
@@ -222,7 +257,12 @@ impl Serve {
       .context(error::Serve)?
       .handle(handle)
       .serve(
-        Self::router(Arc::new(sandbox), Arc::new(snippets)).into_make_service(),
+        Self::router(
+          Clients::new(self.client_address_header),
+          sandbox,
+          snippets,
+        )
+        .into_make_service_with_connect_info::<SocketAddr>(),
       )
       .await
       .context(error::Serve)

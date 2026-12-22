@@ -17,8 +17,12 @@ pub(crate) enum ServerError {
   ExecutionNotFound { id: String },
   #[snafu(display("frontend not built"))]
   FrontendMissing,
+  #[snafu(display("too many requests, try again in a moment"))]
+  RateLimited,
   #[snafu(display("snippet `{id}` not found"))]
   SnippetNotFound { id: String },
+  #[snafu(display("snippet storage is full"))]
+  StorageFull,
 }
 
 impl ServerError {
@@ -32,6 +36,8 @@ impl ServerError {
       | Self::DatabaseTable { .. }
       | Self::DatabaseTransaction { .. }
       | Self::FrontendMissing => StatusCode::INTERNAL_SERVER_ERROR,
+      Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+      Self::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
     }
   }
 }

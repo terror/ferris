@@ -12,6 +12,7 @@ const OUTCOMES = {
   disconnected: 'Lost connection to the server',
   error: 'The sandbox is unavailable',
   'output-limit': 'Stopped after too much output',
+  'rate-limited': 'Too many runs, try again in a moment',
   stopped: 'Stopped',
   timeout: 'Timed out',
 };

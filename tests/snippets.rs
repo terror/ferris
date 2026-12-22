@@ -80,3 +80,14 @@ fn get(server: &Server, id: &str) -> Result<Value, ureq::Error> {
     .body_mut()
     .read_json()
 }
+
+#[test]
+fn storage_limit() {
+  assert!(matches!(
+    create(
+      &Server::with_arguments(&["--storage-limit", "0"]),
+      json!({ "code": "foo" }),
+    ),
+    Err(ureq::Error::StatusCode(507)),
+  ));
+}

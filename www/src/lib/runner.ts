@@ -12,6 +12,7 @@ export type Outcome =
         | 'disconnected'
         | 'error'
         | 'output-limit'
+        | 'rate-limited'
         | 'stopped'
         | 'timeout';
     };

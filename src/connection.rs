@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) struct Connection {
+  client: Arc<Client>,
   executions: Arc<Executions>,
   sandbox: Arc<Sandbox>,
   socket: WebSocket,
@@ -9,18 +10,31 @@ pub(crate) struct Connection {
 impl Connection {
   const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
+  const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
   async fn execute(
     &mut self,
     code: String,
     task: Task,
   ) -> Result<Option<Completion>> {
+    let rejected = |outcome| {
+      Ok(Some(Completion {
+        execution: None,
+        outcome,
+      }))
+    };
+
+    let client = self.client.clone();
+
+    let Some(_permit) = client.permit().filter(|_permit| client.charge())
+    else {
+      return rejected(Outcome::RateLimited);
+    };
+
     let sandbox = self.sandbox.clone();
 
     let Some(_permit) = sandbox.permit() else {
-      return Ok(Some(Completion {
-        execution: None,
-        outcome: Outcome::Busy,
-      }));
+      return rejected(Outcome::Busy);
     };
 
     let mut container = sandbox.container().await?;
@@ -48,11 +62,13 @@ impl Connection {
   }
 
   pub(crate) fn new(
+    client: Arc<Client>,
     executions: Arc<Executions>,
     sandbox: Arc<Sandbox>,
     socket: WebSocket,
   ) -> Self {
     Self {
+      client,
       executions,
       sandbox,
       socket,
@@ -128,7 +144,9 @@ impl Connection {
   }
 
   pub(crate) async fn run(mut self) {
-    let Some(ClientMessage::Run { code, task }) = self.receive().await else {
+    let Ok(Some(ClientMessage::Run { code, task })) =
+      timeout(Self::REQUEST_TIMEOUT, self.receive()).await
+    else {
       return;
     };
 

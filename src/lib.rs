@@ -1,19 +1,19 @@
 use {
   self::{
-    arguments::Arguments, client_message::ClientMessage,
-    completion::Completion, connection::Connection, container::Container,
-    docker::Docker, error::Error, error_ext::ErrorExt, event::Event,
-    execution::Execution, executions::Executions, outcome::Outcome,
-    output::Output, recorder::Recorder, sandbox::Sandbox,
+    arguments::Arguments, client::Client, client_message::ClientMessage,
+    clients::Clients, completion::Completion, connection::Connection,
+    container::Container, docker::Docker, error::Error, error_ext::ErrorExt,
+    event::Event, execution::Execution, executions::Executions,
+    outcome::Outcome, output::Output, recorder::Recorder, sandbox::Sandbox,
     server_error::ServerError, snippet::Snippet,
     snippet_request::SnippetRequest, snippets::Snippets,
     stderr_parser::StderrParser, stream::Stream, subcommand::Subcommand,
-    task::Task,
+    task::Task, throttle::Throttle,
   },
   axum::{
     Extension,
     extract::ws::{Message, WebSocket},
-    http::{StatusCode, header},
+    http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
   },
   camino::{Utf8Path, Utf8PathBuf},
@@ -22,16 +22,19 @@ use {
   redb::{Database, ReadableDatabase, ReadableTable, TableDefinition},
   serde::{Deserialize, Serialize},
   serde_with::{base64::Base64, serde_as},
-  snafu::{ErrorCompat, OptionExt, ResultExt, Snafu},
+  snafu::{ErrorCompat, OptionExt, ResultExt, Snafu, ensure},
   std::{
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     future, io, iter, mem,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     num::NonZeroUsize,
     process::{self, ExitCode, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+      Arc, Mutex,
+      atomic::{self, AtomicU64},
+    },
     time::{Duration, Instant},
   },
   strum::IntoStaticStr,
@@ -50,7 +53,9 @@ use {
 };
 
 mod arguments;
+mod client;
 mod client_message;
+mod clients;
 mod completion;
 mod connection;
 mod container;
@@ -72,6 +77,7 @@ mod stderr_parser;
 mod stream;
 mod subcommand;
 mod task;
+mod throttle;
 
 type Result<T = (), E = Error> = std::result::Result<T, E>;
 type ServerResult<T = ()> = Result<T, ServerError>;

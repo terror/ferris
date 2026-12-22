@@ -7,5 +7,6 @@ pub(crate) enum Outcome {
   Error,
   Exit { code: i32 },
   OutputLimit,
+  RateLimited,
   Timeout,
 }
