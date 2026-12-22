@@ -1,41 +1,67 @@
 use super::*;
 
 pub(crate) struct Execution {
+  pub(crate) compiled: bool,
+  pub(crate) diagnostics: Vec<Value>,
   pub(crate) outcome: Value,
   pub(crate) stderr: Vec<u8>,
   pub(crate) stdout: Vec<u8>,
 }
 
 impl Execution {
-  pub(crate) fn new(server: &Server, code: &str, stdin: &str) -> Self {
+  pub(crate) fn codes(&self) -> Vec<&str> {
+    self
+      .diagnostics
+      .iter()
+      .filter_map(|diagnostic| diagnostic["code"]["code"].as_str())
+      .collect()
+  }
+
+  pub(crate) fn new(
+    server: &Server,
+    task: &str,
+    code: &str,
+    stdin: &str,
+  ) -> Self {
     let (mut socket, _response) =
       tungstenite::connect(format!("ws://{}/api/run", server.address()))
         .unwrap();
 
     for message in [
-      json!({ "code": code, "kind": "run" }),
+      json!({ "code": code, "kind": "run", "task": task }),
       json!({ "data": stdin, "kind": "stdin" }),
       json!({ "kind": "eof" }),
     ] {
       socket.send(Message::text(message.to_string())).unwrap();
     }
 
-    let mut stderr = Vec::new();
-    let mut stdout = Vec::new();
+    let mut execution = Self {
+      compiled: false,
+      diagnostics: Vec::new(),
+      outcome: Value::Null,
+      stderr: Vec::new(),
+      stdout: Vec::new(),
+    };
 
     loop {
       match socket.read().unwrap() {
         Message::Binary(frame) => match frame[0] {
-          0 => stdout.extend(&frame[1..]),
-          1 => stderr.extend(&frame[1..]),
+          0 => execution.stdout.extend(&frame[1..]),
+          1 => execution.stderr.extend(&frame[1..]),
+          2 => execution
+            .diagnostics
+            .push(serde_json::from_slice(&frame[1..]).unwrap()),
           stream => panic!("unexpected stream {stream}"),
         },
         Message::Text(text) => {
-          return Self {
-            outcome: serde_json::from_str(&text).unwrap(),
-            stderr,
-            stdout,
-          };
+          let message = serde_json::from_str::<Value>(&text).unwrap();
+
+          if message == json!({ "kind": "compiled" }) {
+            execution.compiled = true;
+          } else {
+            execution.outcome = message;
+            return execution;
+          }
         }
         message => panic!("unexpected message {message:?}"),
       }

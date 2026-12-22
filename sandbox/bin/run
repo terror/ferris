@@ -2,19 +2,52 @@
 
 set -eu
 
+time_limit="$1"
+
+limit() {
+  timeout --signal KILL "$time_limit" "$@"
+}
+
+compile() {
+  compiler="$1"
+
+  shift
+
+  limit "/playground/toolchain/$compiler" \
+    --crate-name playground \
+    --edition 2024 \
+    --error-format json \
+    --json diagnostic-rendered-ansi \
+    -C debuginfo=line-tables-only \
+    "$@" \
+    @/playground/arguments \
+    main.rs < /dev/null
+
+  echo compiled >&2
+}
+
 echo ready
+
+IFS= read -r task
 
 IFS= read -r length
 
 head -c "$length" > main.rs
 
-timeout --signal KILL "$1" /playground/rustc \
-  --color always \
-  --crate-name playground \
-  --edition 2024 \
-  -C debuginfo=line-tables-only \
-  -o main \
-  @/playground/arguments \
-  main.rs < /dev/null
-
-exec timeout --signal KILL "$1" ./main
+case "$task" in
+  clippy)
+    compile clippy-driver --emit metadata
+    ;;
+  format)
+    echo compiled >&2
+    limit /playground/toolchain/rustfmt --color always --edition 2024 < main.rs
+    ;;
+  run)
+    compile rustc -o main
+    limit ./main
+    ;;
+  test)
+    compile rustc --test -o main
+    limit ./main --color always
+    ;;
+esac

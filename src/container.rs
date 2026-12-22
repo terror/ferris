@@ -2,24 +2,22 @@ use super::*;
 
 pub(crate) struct Container {
   child: Child,
+  events: VecDeque<Event>,
   name: String,
+  parser: StderrParser,
   stderr: Option<ChildStderr>,
   stdin: Option<mpsc::Sender<Vec<u8>>>,
   stdout: Option<ChildStdout>,
 }
 
 impl Container {
-  const FRAME_SIZE: usize = 8 * 1024;
-
   const READY: &[u8] = b"ready\n";
+
+  const READ_SIZE: usize = 8 * 1024;
 
   const START_TIMEOUT: Duration = Duration::from_secs(30);
 
-  const STDERR: u8 = 1;
-
   const STDIN_CAPACITY: usize = 256;
-
-  const STDOUT: u8 = 0;
 
   pub(crate) fn close_stdin(&mut self) {
     self.stdin = None;
@@ -84,45 +82,55 @@ impl Container {
     Ok(Self {
       stderr: child.stderr.take(),
       child,
+      events: VecDeque::new(),
       name,
+      parser: StderrParser::default(),
       stdin: Some(sender),
       stdout: Some(stdout),
     })
   }
 
-  pub(crate) async fn read(&mut self) -> Result<Option<Vec<u8>>> {
-    while self.stderr.is_some() || self.stdout.is_some() {
-      let frame = select! {
-        frame = Self::read_frame(&mut self.stderr, Self::STDERR) => frame,
-        frame = Self::read_frame(&mut self.stdout, Self::STDOUT) => frame,
+  pub(crate) async fn read(&mut self) -> Result<Option<Event>> {
+    loop {
+      if let Some(event) = self.events.pop_front() {
+        return Ok(Some(event));
       }
-      .context(error::ContainerRead)?;
 
-      if frame.len() > 1 {
-        return Ok(Some(frame));
+      if self.stderr.is_none() && self.stdout.is_none() {
+        return Ok(self.parser.finish());
+      }
+
+      select! {
+        data = Self::read_pipe(&mut self.stderr) => {
+          self
+            .events
+            .extend(self.parser.parse(&data.context(error::ContainerRead)?));
+        }
+        data = Self::read_pipe(&mut self.stdout) => {
+          let data = data.context(error::ContainerRead)?;
+
+          if !data.is_empty() {
+            self.events.push_back(Event::Stdout(data));
+          }
+        }
       }
     }
-
-    Ok(None)
   }
 
-  async fn read_frame<T: AsyncRead + Unpin>(
+  async fn read_pipe<T: AsyncRead + Unpin>(
     pipe: &mut Option<T>,
-    stream: u8,
   ) -> io::Result<Vec<u8>> {
     let Some(reader) = pipe else {
       return future::pending().await;
     };
 
-    let mut frame = Vec::with_capacity(Self::FRAME_SIZE);
+    let mut data = Vec::with_capacity(Self::READ_SIZE);
 
-    frame.push(stream);
-
-    if reader.read_buf(&mut frame).await? == 0 {
+    if reader.read_buf(&mut data).await? == 0 {
       *pipe = None;
     }
 
-    Ok(frame)
+    Ok(data)
   }
 
   pub(crate) async fn wait(&mut self) -> Result<i32> {

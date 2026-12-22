@@ -6,11 +6,15 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-  const OUTPUT_LIMIT: usize = 256 * 1024;
+  const OUTPUT_LIMIT: usize = 1024 * 1024;
 
   const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
-  async fn execute(&mut self, code: String) -> Result<Option<Outcome>> {
+  async fn execute(
+    &mut self,
+    code: String,
+    task: Task,
+  ) -> Result<Option<Outcome>> {
     let sandbox = self.sandbox.clone();
 
     let Some(_permit) = sandbox.permit() else {
@@ -20,7 +24,7 @@ impl Connection {
     let mut container = sandbox.container().await?;
 
     let result =
-      timeout(sandbox.time_limit(), self.relay(code, &mut container))
+      timeout(sandbox.time_limit(), self.relay(code, &mut container, task))
         .await
         .unwrap_or(Ok(Some(Outcome::Timeout)));
 
@@ -47,27 +51,29 @@ impl Connection {
     &mut self,
     code: String,
     container: &mut Container,
+    task: Task,
   ) -> Result<Option<Outcome>> {
-    container.write(format!("{}\n{code}", code.len()).into());
+    container
+      .write(format!("{}\n{}\n{code}", <&str>::from(task), code.len()).into());
 
     let mut output = 0;
 
     loop {
       select! {
-        frame = container.read() => {
-          let Some(frame) = frame? else {
+        event = container.read() => {
+          let Some(event) = event? else {
             let code = container.wait().await?;
 
             return Ok(Some(Outcome::Exit { code }));
           };
 
-          output += frame.len();
+          output += event.len();
 
           if output > Self::OUTPUT_LIMIT {
             return Ok(Some(Outcome::OutputLimit));
           }
 
-          if self.socket.send(Message::Binary(frame.into())).await.is_err() {
+          if self.socket.send(event.message()).await.is_err() {
             return Ok(None);
           }
         }
@@ -85,11 +91,11 @@ impl Connection {
   }
 
   pub(crate) async fn run(mut self) {
-    let Some(ClientMessage::Run { code }) = self.receive().await else {
+    let Some(ClientMessage::Run { code, task }) = self.receive().await else {
       return;
     };
 
-    let outcome = self.execute(code).await.unwrap_or_else(|error| {
+    let outcome = self.execute(code, task).await.unwrap_or_else(|error| {
       tracing::error!("{}", error.chain());
       Some(Outcome::Error)
     });

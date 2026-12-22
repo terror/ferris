@@ -1,32 +1,9 @@
 import { Button } from '@/components/ui/button';
 import type { Style } from '@/lib/ansi';
-import type { Outcome, Runner } from '@/lib/runner';
-import { runShortcut } from '@/lib/shortcuts';
+import type { Runner } from '@/lib/runner';
+import { describe } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { useState, useSyncExternalStore } from 'react';
-
-const DESCRIPTIONS = {
-  busy: 'The server is busy, try again in a moment',
-  disconnected: 'Lost connection to the server',
-  error: 'The sandbox is unavailable',
-  'output-limit': 'Stopped after too much output',
-  stopped: 'Stopped',
-  timeout: 'Timed out',
-};
-
-const SIGKILL = 137;
-
-function describe(outcome: Outcome): string {
-  if (outcome.kind !== 'exit') {
-    return DESCRIPTIONS[outcome.kind];
-  }
-
-  if (outcome.code === SIGKILL) {
-    return 'Killed, probably out of memory';
-  }
-
-  return outcome.code === 0 ? 'Finished' : `Exited with code ${outcome.code}`;
-}
 
 function className({ bold, dim, italic, underline }: Style): string {
   return cn(
@@ -38,18 +15,13 @@ function className({ bold, dim, italic, underline }: Style): string {
 }
 
 export function Output({ runner }: { runner: Runner }) {
-  const { duration, outcome, running, segments } = useSyncExternalStore(
-    runner.subscribe,
-    runner.getSnapshot
-  );
+  const snapshot = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
+
+  const { running, segments, task } = snapshot;
+
+  const interactive = running && (task === 'run' || task === 'test');
 
   const [line, setLine] = useState('');
-
-  const status = outcome
-    ? `${describe(outcome)} · ${(duration / 1000).toFixed(2)} s`
-    : running
-      ? 'Running…'
-      : `Press ${runShortcut} to run`;
 
   return (
     <section
@@ -73,7 +45,7 @@ export function Output({ runner }: { runner: Runner }) {
         </pre>
       </div>
       <output className='border-t px-3 py-1.5 text-xs text-muted-foreground'>
-        {status}
+        {describe(snapshot)}
       </output>
       <form
         className='flex items-center gap-2 border-t px-3 py-1.5'
@@ -88,7 +60,7 @@ export function Output({ runner }: { runner: Runner }) {
           autoCapitalize='off'
           autoComplete='off'
           className='min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50'
-          disabled={!running}
+          disabled={!interactive}
           onChange={(event) => {
             setLine(event.target.value);
           }}
@@ -97,7 +69,7 @@ export function Output({ runner }: { runner: Runner }) {
           value={line}
         />
         <Button
-          disabled={!running}
+          disabled={!interactive}
           onClick={runner.closeInput}
           size='sm'
           title='Close standard input'

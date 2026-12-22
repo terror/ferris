@@ -5,19 +5,9 @@ fn busy() {
   let server = Server::with_arguments(&["--run-limit", "0"]);
 
   assert_eq!(
-    Execution::new(&server, "", "").outcome,
+    Execution::new(&server, "run", "", "").outcome,
     json!({ "kind": "busy" }),
   );
-}
-
-#[ignore = "requires sandbox image"]
-#[test]
-fn compile_error() {
-  let execution = Execution::new(&Server::with_sandbox(&[]), "foo", "");
-
-  assert_eq!(execution.outcome, json!({ "code": 1, "kind": "exit" }));
-  assert_eq!(execution.stdout, b"");
-  assert_ne!(execution.stderr, b"");
 }
 
 #[ignore = "requires sandbox image"]
@@ -25,6 +15,7 @@ fn compile_error() {
 fn isolation() {
   let execution = Execution::new(
     &Server::with_sandbox(&[]),
+    "run",
     r#"
       fn main() {
         println!("{}", std::fs::write("/foo", "bar").unwrap_err());
@@ -47,8 +38,13 @@ fn limits() {
   #[track_caller]
   fn case(code: &str, outcome: Value) {
     assert_eq!(
-      Execution::new(&Server::with_sandbox(&["--time-limit", "3"]), code, "")
-        .outcome,
+      Execution::new(
+        &Server::with_sandbox(&["--time-limit", "3"]),
+        "run",
+        code,
+        ""
+      )
+      .outcome,
       outcome,
     );
   }
@@ -69,6 +65,7 @@ fn limits() {
 fn program() {
   let execution = Execution::new(
     &Server::with_sandbox(&[]),
+    "run",
     r#"
       use itertools::Itertools;
 
@@ -81,6 +78,7 @@ fn program() {
     "foo\nbar\n",
   );
 
+  assert!(execution.compiled);
   assert_eq!(execution.outcome, json!({ "code": 2, "kind": "exit" }));
   assert_eq!(execution.stderr, b"baz\n");
   assert_eq!(execution.stdout, b"foo bar\n");
@@ -89,7 +87,48 @@ fn program() {
 #[test]
 fn sandbox_unavailable() {
   assert_eq!(
-    Execution::new(&Server::new(), "", "").outcome,
+    Execution::new(&Server::new(), "run", "", "").outcome,
     json!({ "kind": "error" }),
   );
+}
+
+#[ignore = "requires sandbox image"]
+#[test]
+fn tasks() {
+  #[track_caller]
+  fn case(
+    task: &str,
+    code: &str,
+    compiled: bool,
+    codes: &[&str],
+    exit: i32,
+  ) -> Execution {
+    let execution = Execution::new(&Server::with_sandbox(&[]), task, code, "");
+
+    assert_eq!(execution.compiled, compiled);
+    assert_eq!(execution.codes(), codes);
+    assert_eq!(execution.outcome, json!({ "code": exit, "kind": "exit" }));
+
+    execution
+  }
+
+  case(
+    "clippy",
+    "fn main() { return; }",
+    true,
+    &["clippy::needless_return"],
+    0,
+  );
+
+  case("run", "fn main() { foo }", false, &["E0425"], 1);
+
+  case("test", "#[test] fn foo() {}", true, &[], 0);
+  case("test", "#[test] fn foo() { panic!() }", true, &[], 101);
+
+  assert_eq!(
+    case("format", "fn main(){}", true, &[], 0).stdout,
+    b"fn main() {}\n",
+  );
+
+  assert_ne!(case("format", "fn main(", true, &[], 1).stderr, b"");
 }

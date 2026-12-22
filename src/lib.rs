@@ -2,8 +2,9 @@ use {
   self::{
     arguments::Arguments, client_message::ClientMessage,
     connection::Connection, container::Container, docker::Docker, error::Error,
-    outcome::Outcome, sandbox::Sandbox, server_error::ServerError,
-    subcommand::Subcommand,
+    event::Event, outcome::Outcome, sandbox::Sandbox,
+    server_error::ServerError, stderr_parser::StderrParser,
+    subcommand::Subcommand, task::Task,
   },
   axum::{
     Extension,
@@ -18,13 +19,15 @@ use {
   std::{
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
-    future, io,
+    collections::VecDeque,
+    future, io, mem,
     net::{IpAddr, SocketAddr},
     num::NonZeroUsize,
     process::{self, ExitCode, Stdio},
     sync::{Arc, Mutex},
     time::Duration,
   },
+  strum::IntoStaticStr,
   tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -45,10 +48,13 @@ mod connection;
 mod container;
 mod docker;
 mod error;
+mod event;
 mod outcome;
 mod sandbox;
 mod server_error;
+mod stderr_parser;
 mod subcommand;
+mod task;
 
 type Result<T = (), E = Error> = std::result::Result<T, E>;
 type ServerResult<T = ()> = Result<T, ServerError>;

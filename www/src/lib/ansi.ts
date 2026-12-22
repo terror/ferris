@@ -152,6 +152,10 @@ export class AnsiDecoder {
   private style: Style = {};
 
   decode(bytes: Uint8Array): Segment[] {
+    return this.parse(this.decoder.decode(bytes, { stream: true }));
+  }
+
+  parse(text: string): Segment[] {
     const segments: Segment[] = [];
 
     const push = (text: string) => {
@@ -160,7 +164,7 @@ export class AnsiDecoder {
       }
     };
 
-    let rest = this.pending + this.decoder.decode(bytes, { stream: true });
+    let rest = this.pending + text;
 
     this.pending = '';
 

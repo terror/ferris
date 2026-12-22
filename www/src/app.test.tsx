@@ -48,7 +48,7 @@ test('drafts are restored', () => {
   expect(screen.getByLabelText('Code').textContent).toBe('foo');
 });
 
-test('programs can be run, given input, and stopped', async () => {
+test('programs can be run, given input, stopped, and formatted', async () => {
   const messages: unknown[] = [];
 
   using server = serve({
@@ -61,7 +61,16 @@ test('programs can be run, given input, and stopped', async () => {
 
         messages.push(value);
 
-        if (value.kind === 'run') {
+        if (value.task === 'format') {
+          socket.send(new TextEncoder().encode('\u0000formatted'));
+          socket.send(JSON.stringify({ code: 0, kind: 'exit' }));
+        } else if (value.kind === 'run') {
+          socket.send(
+            new TextEncoder().encode(
+              `\u0002${JSON.stringify({ children: [], code: null, level: 'warning', message: 'bob', rendered: 'bob\n', spans: [] })}`
+            )
+          );
+          socket.send(JSON.stringify({ kind: 'compiled' }));
           socket.send(new TextEncoder().encode('\u0000bar\n'));
         } else if (value.kind === 'eof') {
           socket.send(JSON.stringify({ code: 2, kind: 'exit' }));
@@ -77,6 +86,8 @@ test('programs can be run, given input, and stopped', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
   await screen.findByText('bar');
+
+  expect(screen.getByText('bob').textContent).toBe('bob\n');
 
   fireEvent.change(screen.getByLabelText('Standard input'), {
     target: { value: 'baz' },
@@ -95,7 +106,7 @@ test('programs can be run, given input, and stopped', async () => {
   });
 
   expect(messages).toEqual([
-    { code: 'foo', kind: 'run' },
+    { code: 'foo', kind: 'run', task: 'run' },
     { data: 'baz\n', kind: 'stdin' },
     { kind: 'eof' },
   ]);
@@ -111,6 +122,16 @@ test('programs can be run, given input, and stopped', async () => {
 
   expect(screen.getByRole('status').textContent).toMatch(
     /^Stopped · \d+\.\d\d s$/
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Format' }));
+
+  await waitFor(() => {
+    expect(screen.getByLabelText('Code').textContent).toBe('formatted');
+  });
+
+  expect(screen.getByRole('status').textContent).toMatch(
+    /^Formatted · \d+\.\d\d s$/
   );
 });
 
