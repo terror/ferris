@@ -2,7 +2,9 @@ use super::*;
 
 #[serde_as]
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
 pub(crate) struct Output {
+  #[cfg_attr(test, ts(type = "string"))]
   #[serde_as(as = "Base64")]
   pub(crate) data: Vec<u8>,
   pub(crate) stream: Stream,

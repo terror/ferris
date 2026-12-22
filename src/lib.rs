@@ -69,8 +69,16 @@ use {
   tracing_subscriber::EnvFilter,
 };
 
+#[cfg(test)]
+use {
+  std::fs,
+  ts_rs::{Config, TS},
+};
+
 mod arguments;
 mod backup;
+#[cfg(test)]
+mod bindings;
 mod client;
 mod client_message;
 mod clients;

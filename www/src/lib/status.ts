@@ -1,5 +1,5 @@
+import type { Task } from '@/lib/bindings';
 import type { Finished, RunState } from '@/lib/run-state';
-import type { Task } from '@/lib/runner';
 import { runShortcut } from '@/lib/shortcuts';
 
 const FAILURES: Record<Exclude<Task, 'run'>, string> = {

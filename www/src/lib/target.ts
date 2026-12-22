@@ -1,4 +1,5 @@
-import { loadSnippet, type Snippet } from '@/lib/snippet';
+import type { Snippet } from '@/lib/bindings';
+import { loadSnippet } from '@/lib/snippet';
 
 type Target =
   | { code: string; kind: 'code' }

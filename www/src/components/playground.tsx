@@ -3,9 +3,10 @@ import { Header } from '@/components/header';
 import { Output } from '@/components/output';
 import { useShare } from '@/hooks/use-share';
 import { useStore } from '@/hooks/use-store';
+import type { Task } from '@/lib/bindings';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
 import { isActive } from '@/lib/run-state';
-import type { Runner, Task } from '@/lib/runner';
+import type { Runner } from '@/lib/runner';
 import { createSnippet, embedPath, snippetPath } from '@/lib/snippet';
 import { parseLink } from '@/lib/target';
 import { useRef, useState } from 'react';
@@ -60,7 +61,7 @@ export function Playground({
       return location.href;
     }
 
-    const created = await createSnippet(code, execution);
+    const created = await createSnippet({ code, execution });
 
     if (draft !== undefined) {
       clearDraft(draft);

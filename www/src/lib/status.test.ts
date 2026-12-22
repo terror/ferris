@@ -1,10 +1,10 @@
-import type { Outcome, RunState } from '@/lib/run-state';
-import type { Task } from '@/lib/runner';
+import type { Task } from '@/lib/bindings';
+import type { RunOutcome, RunState } from '@/lib/run-state';
 import { runShortcut } from '@/lib/shortcuts';
 import { describe } from '@/lib/status';
 import { expect, test } from 'bun:test';
 
-function finished(outcome: Outcome, compiled = true): RunState {
+function finished(outcome: RunOutcome, compiled = true): RunState {
   return { compiled, duration: 1500, kind: 'finished', outcome };
 }
 

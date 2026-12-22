@@ -1,5 +1,6 @@
+import type { Snippet } from '@/lib/bindings';
 import type { Runner } from '@/lib/runner';
-import { type Snippet, snippetPath } from '@/lib/snippet';
+import { snippetPath } from '@/lib/snippet';
 import { Store } from '@/lib/store';
 import {
   draftKey,

@@ -1,16 +1,6 @@
-export type Outcome =
-  | { code: number; kind: 'exit' }
-  | {
-      kind:
-        | 'busy'
-        | 'disconnected'
-        | 'error'
-        | 'exhausted'
-        | 'output-limit'
-        | 'rate-limited'
-        | 'stopped'
-        | 'timeout';
-    };
+import type { Outcome, ServerMessage } from '@/lib/bindings';
+
+export type RunOutcome = Outcome | { kind: 'disconnected' | 'stopped' };
 
 interface Active {
   kind: 'compiling' | 'connecting' | 'running' | 'starting' | 'waiting';
@@ -21,14 +11,14 @@ export interface Finished {
   compiled: boolean;
   duration: number;
   kind: 'finished';
-  outcome: Outcome;
+  outcome: RunOutcome;
 }
 
 export type RunState = Active | Finished | { kind: 'idle' };
 
 export type RunEvent =
-  | { kind: 'compiled' | 'started' | 'starting' | 'waiting' }
-  | { kind: 'finished'; outcome: Outcome };
+  | Exclude<ServerMessage, { kind: 'finished' }>
+  | { kind: 'finished'; outcome: RunOutcome };
 
 export function isActive(state: RunState): state is Active {
   return state.kind !== 'finished' && state.kind !== 'idle';

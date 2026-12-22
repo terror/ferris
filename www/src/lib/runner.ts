@@ -1,42 +1,21 @@
 import { AnsiParser, type Segment } from '@/lib/ansi';
+import type {
+  ClientMessage,
+  Execution,
+  ServerMessage,
+  Stream,
+  Task,
+} from '@/lib/bindings';
 import type { CompilerDiagnostic } from '@/lib/diagnostics';
 import {
   advance,
-  type Outcome,
   type RunEvent,
+  type RunOutcome,
   type RunState,
 } from '@/lib/run-state';
 import { Store } from '@/lib/store';
 
-const STREAMS = ['stdout', 'stderr', 'diagnostic'] as const;
-
-export type Task =
-  | 'assembly'
-  | 'clippy'
-  | 'expand'
-  | 'format'
-  | 'miri'
-  | 'run'
-  | 'test';
-
-type Stream = (typeof STREAMS)[number] | 'stdin';
-
-interface Output {
-  data: string;
-  stream: Stream;
-}
-
-export interface Execution {
-  compiled: boolean;
-  duration: number;
-  outcome: Outcome;
-  output: Output[];
-  task: Task;
-}
-
-type ServerMessage =
-  | Exclude<RunEvent, { kind: 'finished' }>
-  | { execution: string | null; kind: 'finished'; outcome: Outcome };
+const STREAMS: Stream[] = ['stdout', 'stderr', 'diagnostic'];
 
 interface Snapshot {
   diagnostics: CompilerDiagnostic[];
@@ -125,7 +104,7 @@ export class Runner extends Store<Snapshot> {
     socket?.close();
   }
 
-  private finish(outcome: Outcome): void {
+  private finish(outcome: RunOutcome): void {
     this.disconnect();
 
     this.advance({ kind: 'finished', outcome });
@@ -209,7 +188,7 @@ export class Runner extends Store<Snapshot> {
     });
   };
 
-  private send(message: object): boolean {
+  private send(message: ClientMessage): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN) {
       return false;
     }
@@ -304,7 +283,7 @@ export class Runner extends Store<Snapshot> {
     );
 
     socket.addEventListener('open', () => {
-      socket.send(JSON.stringify({ code, kind: 'run', task }));
+      this.send({ code, kind: 'run', task });
     });
 
     this.socket = socket;

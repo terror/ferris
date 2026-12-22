@@ -7,7 +7,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { ShareState } from '@/hooks/use-share';
 import { useTheme } from '@/hooks/use-theme';
-import type { Task } from '@/lib/runner';
+import type { Task } from '@/lib/bindings';
 import { formatShortcut, runShortcut } from '@/lib/shortcuts';
 import { setTheme } from '@/lib/theme';
 import {

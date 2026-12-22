@@ -1,6 +1,7 @@
 use super::*;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(TS))]
 #[serde(rename_all = "kebab-case", tag = "kind")]
 pub(crate) enum ServerMessage {
   Compiled,

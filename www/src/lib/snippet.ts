@@ -1,18 +1,10 @@
-import type { Execution } from '@/lib/runner';
-
-export interface Snippet {
-  code: string;
-  execution: Execution | null;
-}
+import type { Snippet, SnippetRequest } from '@/lib/bindings';
 
 export class ExpiredError extends Error {}
 
-export async function createSnippet(
-  code: string,
-  execution: string | null
-): Promise<string> {
+export async function createSnippet(request: SnippetRequest): Promise<string> {
   const response = await fetch('/api/snippets', {
-    body: JSON.stringify({ code, execution }),
+    body: JSON.stringify(request),
     headers: { 'content-type': 'application/json' },
     method: 'POST',
   });
